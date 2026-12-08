@@ -368,7 +368,19 @@ async function uploadStream(url, reader, total, skip, onProg, save){
       const up = await fetch(url, {method:"PUT", headers:{"Content-Range":range}, body:slice});
       if(up.status===200 || up.status===201){ return await up.json(); }
       if(up.status!==308) throw new Error("upload stalled ("+up.status+")");
-      offset += slice.length; pending = pending.subarray(slice.length);
+      const rm = (up.headers.get("range")||"").match(/bytes=0-(\d+)/);
+      const srv = rm ? parseInt(rm[1],10)+1 : offset+slice.length;
+      if(srv === offset+slice.length){
+        offset = srv; pending = pending.subarray(slice.length);
+      } else if(srv > offset && srv < offset+slice.length){
+        const keep = offset+slice.length-srv;
+        const tail = pending.subarray(slice.length);
+        const un = new Uint8Array(keep+tail.length);
+        un.set(slice.subarray(slice.length-keep),0); un.set(tail,keep);
+        offset = srv; pending = un;
+      } else {
+        throw new Error("upload session desync (server at "+srv+")");
+      }
       save(offset, url, total);
       onProg && onProg(offset);
     }
@@ -396,9 +408,24 @@ async function pushUnzipped(p, src, plan, onProg){
     if(lh.length<30) throw new Error("zip header short read");
     const nlen = lh[26] | lh[27]<<8, elen = lh[28] | lh[29]<<8;
     const dataStart = e.localOff + 30 + nlen + elen;
-    let url, off = 0, total = e.usize;
-    if(i===curE && curUrl){ url = curUrl; off = curOff; }
-    else {
+    let url = null, off = 0, total = e.usize;
+    if(i===curE && curUrl){
+      try{
+        const pr = await fetch(curUrl, {method:"PUT", headers:{"Content-Range":"bytes */"+total}});
+        if(pr.status===308){
+          const m=(pr.headers.get("range")||"").match(/bytes=0-(\d+)/);
+          off = m ? parseInt(m[1],10)+1 : curOff;
+          if(off>total) throw new Error("bad resume offset");
+          url = curUrl;
+        } else if(pr.status===200 || pr.status===201){
+          ids.push((await pr.json()).id); done += e.usize;
+          saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1});
+          onProg && onProg(Math.min(.99, done/totalBytes));
+          continue;
+        }
+      }catch(e2){}
+    }
+    if(!url){
       const res = await api("upload/drive/v3/files?uploadType=resumable&fields=id,name",
         {method:"POST", headers:{"Content-Type":"application/json"},
          body: JSON.stringify({name: e.name, mimeType: guessMime(e.name), parents:[folderId]})});
