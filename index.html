@@ -681,11 +681,12 @@ function renderRows(){
     else if(src && src.kind==="copy") btn.textContent = SET.dest==="drive" ? "queue" : "to phone";
     else if(src && src.kind==="site") btn.textContent = SET.dest==="phone" ? "from site" : "needs pull";
     else if(st==="none") btn.textContent = "claim it";
-    else btn.textContent = "needs pull";
-    if(inQ || st==="pushed" || st==="dled" || (!src && st!=="none") || (src && src.kind==="site" && SET.dest==="drive")) btn.disabled = true;
+    else btn.textContent = "ask fo";
+    if(inQ || st==="pushed" || st==="dled" || (src && src.kind==="site" && SET.dest==="drive")) btn.disabled = true;
     btn.addEventListener("click", ()=>{
       if(st==="none"){ openStorePage(p); return; }
       const s2 = srcOf(p);
+      if(!s2){ askFo(p); return; }
       if(s2 && s2.kind==="site" && SET.dest==="phone"){
         openSite(p).then(ok=>{ if(ok) toast("confirm the claim email in the tab (it is copied)"); });
         return;
@@ -704,6 +705,15 @@ function renderRows(){
   });
 }
 function openStorePage(p){ window.open("https://gumroad.com/l/"+p.s, "_blank"); }
+function askFoUrl(p){
+  const body = "ask fo to pull pack " + p.s + ": " + p.n + " (" + bname(p.b) + (p.by ? ", " + fmtSize(p.by) : "") + ")";
+  return "sms:+16287895219?body=" + encodeURIComponent(body);
+}
+function askFo(p){
+  const a = document.createElement("a");
+  a.href = askFoUrl(p); a.rel = "noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+}
 let PSPACK=null;
 function closePack(){ document.body.classList.remove("psheet"); PSPACK=null; }
 function openPack(p){
@@ -733,8 +743,8 @@ function openPack(p){
     $("#psHint").textContent = "not claimed yet. the product page opens; claim it there and it shows up claimed here.";
     $("#psHint").hidden = false;
   } else {
-    mk("nothing to fetch yet", closePack, true);
-    $("#psHint").textContent = "no claim link and no store copy yet. it pulls once the store-copy sweep lands.";
+    mk("ask Fo to pull it", () => askFo(p));
+    $("#psHint").textContent = "no claim link and no store copy yet. the text asks Fo to pull the pack into the store; its buttons go live here after.";
     $("#psHint").hidden = false;
   }
   mk("open the product page", () => openStorePage(p), false, true);
