@@ -264,13 +264,13 @@ body.psheet #psheet{transform:translateY(0)}
   <div class="sh-title">settings<span id="shDone">done</span></div>
 <div class="setrow"><span>database<small>swap the db file the shell reads</small></span><button class="btn" id="swapDbBtn">open another db</button></div>
   <div class="setrow"><span id="folderLbl">drive folder</span><i id="folderVal">asset library / <b>&lt;brand&gt;</b> /</i></div>
-  <div class="setrow"><span>drive check<small id="drvsub">build dec8-10 &middot; runs on open, on packs, when you come back, every 10s</small></span><i id="drvval">&mdash;</i></div>
+  <div class="setrow"><span>drive check<small id="drvsub">build dec8-11 &middot; runs on open, on packs, when you come back, every 10s</small></span><i id="drvval">&mdash;</i></div>
   <div class="setrow"><span>auto-fetch unpushed<small>follows the auto switch on each brand card</small></span>
     <span class="switch"><input type="checkbox" id="autoFetch"><i></i></span></div>
   <div class="setrow"><span>auto-push new claims<small>claimed packs with a store copy queue on their own, any brand</small></span>
     <span class="switch"><input type="checkbox" id="autoPush"><i></i></span></div>
   <div class="sh-label">fetch source</div>
-  <div class="src">a pack with a store copy streams straight to drive. a pack with only a claim link waits for fo to pull it in, or push the zip you downloaded yourself straight from its sheet.</div>
+  <div class="src">a pack with a store copy streams straight to drive. a claim-link pack opens its gumroad page for you: confirm the download there, come back, and the queue bar pushes the zip. the queue walks the whole brand on its own.</div>
 </div>
 <div id="psheet">
   <div class="pshead"><img id="psCover" alt=""><div><b id="psName"></b><small id="psMeta"></small></div>
@@ -505,7 +505,7 @@ function toast(msg, ms=2600){ const t=$("#toast"); t.textContent=msg; t.classLis
   clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"), ms); }
 
 /* ---- queue ---- */
-let QUEUE=[], QSET={}, PAUSED=false, RUNNING=false, CUR=null, CURPROG=0, SITE_WAIT=null;
+let QUEUE=[], QSET={}, PAUSED=false, RUNNING=false, CUR=null, CURPROG=0, SITE_WAIT=null, SITE_OPENED=false, QS_PICK=null;
 let DRIVE_LAST=null;
 const QPROG={};
 function packState(p){
@@ -515,13 +515,14 @@ function packState(p){
   if(p.st===1) return "claimed";
   return "none";
 }
-function enqueue(p){
+function enqueue(p, allowSite){
   if(!p || QSET[p.s] || (CUR && CUR.s===p.s)) return false;
   const st = packState(p);
   if(st==="pushed" || st==="dled") return false;
+  if(SITE_WAIT && SITE_WAIT.s===p.s) return false;
   const src = srcOf(p);
   if(!src) return false;
-  if(src.kind==="site") return false;
+  if(src.kind==="site" && !allowSite) return false;
   QSET[p.s]=1; QUEUE.push(p); saveQueue(); updateQueueUi(); pump();
   return true;
 }
@@ -542,10 +543,10 @@ function resumeQueue(saved){
   if(!Array.isArray(ids) || !ids.length) return;
   if(!TOKEN || (TOKEN_EXP && Date.now()+60000>TOKEN_EXP)) return;
   let added=0;
-  ids.forEach(id=>{ const p=DB.find(x=>x.s===id); if(p && enqueue(p)) added++; });
+  ids.forEach(id=>{ const p=DB.find(x=>x.s===id); if(p && enqueue(p, true)) added++; });
   if(added){ saveQueue(); toast("resumed "+added+" queued push"+(added===1?"":"es")); }
 }
-function enqueueBrand(b){ let n=0; DB.filter(p=>(p.b||"other")===b).forEach(p=>{ if(enqueue(p)) n++; }); return n; }
+function enqueueBrand(b){ let n=0; DB.filter(p=>(p.b||"other")===b).forEach(p=>{ if(enqueue(p, true)) n++; }); return n; }
 const PH = {pushing:null};
 function mkPhone(p){
   const b = document.createElement("button");
@@ -603,15 +604,21 @@ async function startPhonePush(p, file){
     if(PSPACK && PSPACK.s===p.s) openPack(p);
   }
 }
-$("#psFile").addEventListener("change", (ev)=>{
+$("#psFile").addEventListener("change", async (ev)=>{
   const f = ev.target.files && ev.target.files[0];
   ev.target.value = "";
-  if(f && PSPACK) startPhonePush(PSPACK, f);
+  const p = PSPACK || QS_PICK; QS_PICK = null;
+  if(!f || !p) return;
+  await startPhonePush(p, f);
+  if(SITE_WAIT && SITE_WAIT.s===p.s && packState(p)==="pushed"){
+    SITE_WAIT=null; SITE_OPENED=false; CUR=null; PAUSED=false;
+    updateQueueUi(); if(ROWS[p.s]) ROWS[p.s].refresh(); pump();
+  }
 });
 function sweep(){
   if(!DB) return;
-  if(SET.autoFetch) DB.filter(p=>SET.brandAuto[p.b||"other"]).forEach(enqueue);
-  if(SET.autoPush) DB.filter(p=>p.st>=1).forEach(enqueue);
+  if(SET.autoFetch) DB.filter(p=>SET.brandAuto[p.b||"other"]).forEach(p=>enqueue(p, true));
+  if(SET.autoPush) DB.filter(p=>p.st>=1).forEach(p=>enqueue(p, true));
 }
 function updateQueueUi(){
   const chip=$("#qchip"), bar=$("#qbar");
@@ -620,7 +627,7 @@ function updateQueueUi(){
     bar.hidden=false;
     $("#qNum").textContent = total+" pack"+(total===1?"":"s");
     if(SITE_WAIT){
-      $("#qWhat").textContent = "tap to open \u00b7 "+bname(SITE_WAIT.b)+" \u00b7 "+SITE_WAIT.n;
+      $("#qWhat").textContent = (SITE_OPENED ? "got the zip? tap to push \u00b7 " : "tap to open \u00b7 ")+bname(SITE_WAIT.b)+" \u00b7 "+SITE_WAIT.n;
       $("#qPause").textContent = "skip";
     } else {
       const show = CUR || QUEUE[0];
@@ -631,15 +638,19 @@ function updateQueueUi(){
   } else { chip.hidden=true; bar.hidden=true; }
 }
 $("#qPause").addEventListener("click", ()=>{
-  if(SITE_WAIT){ const sw=SITE_WAIT; SITE_WAIT=null; CUR=null; PAUSED=false; updateQueueUi(); if(sw&&ROWS[sw.s]) ROWS[sw.s].refresh(); pump(); toast("skipped"); return; }
+  if(SITE_WAIT){ const sw=SITE_WAIT; SITE_WAIT=null; SITE_OPENED=false; CUR=null; PAUSED=false; updateQueueUi(); if(sw&&ROWS[sw.s]) ROWS[sw.s].refresh(); pump(); toast("skipped"); return; }
   PAUSED=!PAUSED; updateQueueUi();
   if(!PAUSED) pump(); });
 $("#qWhat").addEventListener("click", async ()=>{
   if(!SITE_WAIT) return;
-  const p = SITE_WAIT; SITE_WAIT=null; CUR=null;
-  const ok = await openSite(p);
-  if(ok) toast("confirm the email in the tab (it is copied), the zip lands on your phone");
-  PAUSED=false; updateQueueUi(); if(ROWS[p.s]) ROWS[p.s].refresh(); pump();
+  const p = SITE_WAIT;
+  if(!SITE_OPENED){
+    const ok = await openSite(p);
+    if(ok){ SITE_OPENED = true; toast("confirm the email in the tab (it is copied), the zip lands on your phone, then tap the bar again to push it"); }
+    updateQueueUi(); if(ROWS[p.s]) ROWS[p.s].refresh();
+    return;
+  }
+  QS_PICK = p; $("#psFile").click();
 });
 async function pump(){
   if(RUNNING || PAUSED) return;
@@ -1099,7 +1110,7 @@ function buildBrands(){
     el.querySelector(".dl").addEventListener("click", e=>{
       e.stopPropagation();
       const n = enqueueBrand(b);
-      toast(n ? "queued "+n+" pack"+(n===1?"":"s")+" from "+bname(b) : "nothing to queue"+(INDEX&&Object.keys(INDEX).length?"":" (no store copies yet)"));
+      toast(n ? "queued "+n+" pack"+(n===1?"":"s")+" from "+bname(b) : "nothing to queue");
     });
     const fx=document.createElement("button"); fx.type="button"; fx.className="bfx"; fx.setAttribute("aria-label","pack stats");
     fx.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M12 11v5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.8" r="1.15" fill="currentColor"/></svg>';
@@ -1287,7 +1298,7 @@ function openPack(p){
     mkPhone(p);
     mk("ask fo to pull it", () => askFo(p), false, true);
     mk("save to phone", () => openSite(p), false, true);
-    $("#psHint").textContent = "claimed, waiting on fo: the zip is not in the store yet. fastest: grab it on the product page (the tab asks for the claim email, copied for you), download it, then push from phone here. or ask fo to pull it in.";
+    $("#psHint").textContent = "claimed: the queue opens the product page for you (the claim email is copied), you confirm the download, then the queue bar pushes the zip. or push from phone here any time.";
     $("#psHint").hidden = false;
   } else if(st==="none"){
     mk("ask fo", () => askFo(p));
