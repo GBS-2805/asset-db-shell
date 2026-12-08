@@ -200,6 +200,18 @@ body.psheet #psheet{transform:translateY(0)}
 .switch{height:44px; width:48px}
 .switch i{top:10px; bottom:10px}
 .switch i:after{top:4px}
+.pq{display:inline-flex; align-items:center; justify-content:center; height:40px; padding:0 15px; border-radius:999px; flex:none; white-space:nowrap}
+.pq.outline{border:1.5px solid var(--peri)}
+.pq.ghost{border:1.5px solid #3a352e; color:var(--dim)}
+.pq.fill{background:var(--peri); color:#17131a}
+.pq.olive{background:var(--olive); color:#141110}
+.pq.oliveline{border:1.5px solid var(--olive); color:var(--olive)}
+.pq.progress{position:relative; overflow:hidden; padding:0; min-width:112px; border:1.5px solid var(--peri)}
+.pq.progress i{position:absolute; left:0; top:0; bottom:0; width:0%; background:rgba(152,160,221,.30)}
+.pq.progress b{position:relative; font-size:11.5px; font-weight:600}
+.legend{display:flex; align-items:center; gap:7px; margin:2px 18px 6px; font-size:11px; color:var(--dim); white-space:nowrap; min-height:26px}
+.legend b{color:var(--peri); font-weight:600}
+.legend i{color:#4a463f; font-style:normal}
 </style>
 </head>
 <body>
@@ -234,10 +246,9 @@ body.psheet #psheet{transform:translateY(0)}
       <div class="foot" id="bfoot"></div>
     </div>
     <div id="packsView" hidden>
-      <div class="summary" id="summary"></div>
       <div class="brandbar" id="brandbar" hidden></div>
-      <div class="filters" id="filters"></div>
       <div class="srow"><div class="swrap"><input id="q" type="search" placeholder="search packs or brands" autocomplete="off"><button id="qClear" type="button" hidden aria-label="clear search">&#215;</button></div><select id="sort" aria-label="sort packs"><option value="name">name a-z</option><option value="size">biggest first</option><option value="sizeasc">smallest first</option><option value="brand">brand a-z</option></select></div>
+      <div class="legend">ask fo <i>\u2192</i> <b>waiting on fo</b> <i>\u2192</i> <b>download</b> <i>\u2192</i> <b>in drive</b></div>
       <div id="list"></div>
     </div>
   </section>
@@ -245,15 +256,13 @@ body.psheet #psheet{transform:translateY(0)}
 <div id="backdrop"></div>
 <div id="sheet">
   <div class="sh-title">settings<span id="shDone">done</span></div>
-  <div class="sh-label">destination</div>
-  <div class="seg"><button id="segDrive" class="on">drive</button><button id="segPhone">this phone</button></div>
-  <div class="setrow"><span id="folderLbl">drive folder</span><i id="folderVal">asset library / <b>&lt;brand&gt;</b> /</i></div>
+<div class="setrow"><span id="folderLbl">drive folder</span><i id="folderVal">asset library / <b>&lt;brand&gt;</b> /</i></div>
   <div class="setrow"><span>auto-fetch unpushed<small>follows the auto switch on each brand card</small></span>
     <span class="switch"><input type="checkbox" id="autoFetch"><i></i></span></div>
   <div class="setrow"><span>auto-push new claims<small>claimed packs with a store copy queue on their own, any brand</small></span>
     <span class="switch"><input type="checkbox" id="autoPush"><i></i></span></div>
   <div class="sh-label">fetch source</div>
-  <div class="src">a pack&rsquo;s claim link straight from the site when it has one, its store copy otherwise. site links pull to this phone (the claim email is copied for you, confirm it in the tab); drive pushes stream store copies.</div>
+  <div class="src">a pack with a store copy streams straight to drive. a pack with only a claim link waits for fo to pull it in; saving to the phone lives in each pack&rsquo;s sheet.</div>
 </div>
 <div id="psheet">
   <div class="pshead"><img id="psCover" alt=""><div><b id="psName"></b><small id="psMeta"></small></div>
@@ -284,11 +293,12 @@ async function openSite(p){
   return !!w;
 }
 const $ = s => document.querySelector(s);
-let DB=null, COVERS={}, TOKEN=null, TOKEN_USER=null, INDEX=null, FILTER="todo", BRAND_FILTER=null, SEARCH="", SORTK="name";
+let DB=null, COVERS={}, TOKEN=null, TOKEN_USER=null, INDEX=null, FILTER="all", BRAND_FILTER=null, SEARCH="", SORTK="name";
 let PUSHED = {}, DLED = {}, SET = {dest:"drive", autoFetch:false, autoPush:false, brandAuto:{}};
 try{ PUSHED = JSON.parse(localStorage.getItem("adbpush.pushed")||"{}"); }catch(e){ PUSHED={}; }
 try{ DLED = JSON.parse(localStorage.getItem("adbpush.downloaded")||"{}"); }catch(e){ DLED={}; }
 try{ SET = Object.assign(SET, JSON.parse(localStorage.getItem("adbpush.settings")||"{}")); }catch(e){}
+SET.dest="drive";
 const savePushed = () => localStorage.setItem("adbpush.pushed", JSON.stringify(PUSHED));
 const saveDled = () => localStorage.setItem("adbpush.downloaded", JSON.stringify(DLED));
 const saveSet = () => localStorage.setItem("adbpush.settings", JSON.stringify(SET));
@@ -298,6 +308,7 @@ function toast(msg, ms=2600){ const t=$("#toast"); t.textContent=msg; t.classLis
 
 /* ---- queue ---- */
 let QUEUE=[], QSET={}, PAUSED=false, RUNNING=false, CUR=null, CURPROG=0, SITE_WAIT=null;
+const QPROG={};
 function packState(p){
   if(PUSHED[p.s]) return "pushed";
   if(DLED[p.s]) return "dled";
@@ -311,7 +322,7 @@ function enqueue(p){
   if(st==="pushed" || st==="dled") return false;
   const src = srcOf(p);
   if(!src) return false;
-  if(SET.dest==="drive" && src.kind==="site") return false;
+  if(src.kind==="site") return false;
   QSET[p.s]=1; QUEUE.push(p); updateQueueUi(); pump();
   return true;
 }
@@ -364,15 +375,9 @@ async function pump(){
     let done=false, lastErr=null;
     for(let att=0; att<3 && !PAUSED; att++){
       try{
-        if(SET.dest==="drive"){
-          const r = await pushPack(CUR, v=>{ CURPROG=v; updateQueueUi(); if(row) row.setProg(v); });
-          PUSHED[CUR.s]={id:r.id, at:Date.now()}; savePushed();
-          toast("pushed to drive: "+CUR.n);
-        } else {
-          await downloadPack(CUR, v=>{ CURPROG=v; updateQueueUi(); if(row) row.setProg(v); });
-          DLED[CUR.s]={at:Date.now()}; saveDled();
-          toast("saved to phone: "+CUR.n);
-        }
+        const r = await pushPack(CUR, v=>{ CURPROG=v; updateQueueUi(); if(row) row.setProg(v); });
+        PUSHED[CUR.s]={id:r.id, at:Date.now()}; savePushed();
+        toast("pushed to drive: "+CUR.n);
         done=true; break;
       }catch(err){
         lastErr=err;
@@ -672,11 +677,7 @@ function updateBrandStats(){
 
 /* ---- packs view ---- */
 const ROWS = {};
-function buildFilters(){
-  const fs = [["todo","to push"],["pushed","in drive"],["all","all"]];
-  $("#filters").innerHTML = fs.map(f=>'<button data-f="'+f[0]+'"'+(f[0]===FILTER?" class=on":"")+'>'+f[1]+'</button>').join("");
-  $("#filters").querySelectorAll("button").forEach(b=>b.addEventListener("click", ()=>{ FILTER=b.dataset.f; buildFilters(); renderRows(); }));
-}
+function buildFilters(){}
 $("#q").addEventListener("input", e=>{ SEARCH=e.target.value.trim(); $("#qClear").hidden=!SEARCH; renderRows(); });
 $("#qClear").addEventListener("click", ()=>{ SEARCH=""; $("#q").value=""; $("#qClear").hidden=true; renderRows(); });
 $("#sort").addEventListener("change", e=>{ SORTK=e.target.value; renderRows(); });
@@ -711,51 +712,34 @@ function renderRows(){
     const el = document.createElement("div"); el.className="prow";
     el.innerHTML =
       '<img class="thumb" loading="lazy" alt="" src="'+(COVERS[p.s]||"")+'">'+
-      '<div class="meta"><b></b><small></small>'+
-        '<div class="prog" hidden><i></i></div></div>'+
-      '<span class="psize">'+(p.by?fmtSize(p.by):"")+'</span>'+
-      '<span class="state '+st+'">'+(st==="pushed"?"in drive":st==="dled"?"on phone":st==="store"?"in store":st==="none"?"to claim":"claimed")+'</span>';
+      '<div class="meta"><b></b><small></small></div>';
     el.querySelector(".meta b").textContent = p.n;
-    el.querySelector(".meta small").textContent = bname(p.b)+(st==="pushed"?" \u00b7 "+new Date(PUSHED[p.s].at).toLocaleDateString(undefined,{month:"short",day:"numeric"}):"");
     const btn = document.createElement("button");
-    btn.className="pq"+(inQ?" queued":"");
-    if(inQ) btn.textContent = "queued";
-    else if(st==="pushed") btn.textContent = "in drive";
-    else if(st==="dled") btn.textContent = "on phone";
-    else if(src && src.kind==="copy") btn.textContent = SET.dest==="drive" ? "queue" : "to phone";
-    else if(src && src.kind==="site") btn.textContent = SET.dest==="phone" ? "from site" : "needs pull";
-    else if(st==="none") btn.textContent = "claim it";
-    else btn.textContent = "ask fo";
-    if(inQ || st==="pushed" || st==="dled" || (src && src.kind==="site" && SET.dest==="drive")) btn.disabled = true;
+    const paint = () => {
+      const st2=packState(p), src2=srcOf(p),
+        inQ2=!!QSET[p.s] || (CUR&&CUR.s===p.s) || (SITE_WAIT&&SITE_WAIT.s===p.s),
+        pct = Math.round((QPROG[p.s]||0)*100);
+      el.querySelector(".meta small").textContent = bname(p.b)+(p.by?" \u00b7 "+fmtSize(p.by):"");
+      if(inQ2){ btn.disabled=true; btn.className="pq progress"; btn.innerHTML='<i style="width:'+pct+'%"></i><b>'+(pct?("pulling \u00b7 "+pct+"%"):"pulling")+'</b>'; return; }
+      btn.disabled = st2==="pushed" || st2==="dled" || !!(src2 && src2.kind==="site");
+      if(st2==="pushed"){ btn.className="pq olive"; btn.textContent="in drive \u2713"; }
+      else if(st2==="dled"){ btn.className="pq oliveline"; btn.textContent="on phone \u2713"; }
+      else if(src2 && src2.kind==="copy"){ btn.className="pq fill"; btn.textContent="download"; }
+      else if(src2 && src2.kind==="site"){ btn.className="pq ghost"; btn.textContent="waiting on fo"; }
+      else { btn.className="pq outline"; btn.textContent="ask fo"; }
+    };
     btn.addEventListener("click", ()=>{
-      if(st==="none"){ openStorePage(p); return; }
       const s2 = srcOf(p);
       if(!s2){ askFo(p); return; }
-      if(s2 && s2.kind==="site" && SET.dest==="phone"){
-        openSite(p).then(ok=>{ if(ok) toast("confirm the claim email in the tab (it is copied)"); });
-        return;
-      }
-      if(enqueue(p)){ btn.textContent="queued"; btn.classList.add("queued"); btn.disabled=true; }
-      else if(s2 && s2.kind==="site") toast("site links pull to the phone only; drive needs a store copy");
-      else toast("nothing to pull yet");
+      if(enqueue(p)) paint();
     });
+    paint();
     el.appendChild(btn);
     el.addEventListener("click", e => { if(e.target.closest("button")) return; openPack(p); });
     list.appendChild(el);
     ROWS[p.s] = {
-      setProg(v){ const pr=el.querySelector(".prog"); pr.hidden=false; pr.querySelector("i").style.width=Math.round(v*100)+"%"; },
-      refresh(){
-        const st2=packState(p), src2=srcOf(p),
-          inQ2=!!QSET[p.s] || (CUR&&CUR.s===p.s) || (SITE_WAIT&&SITE_WAIT.s===p.s);
-        const chip=el.querySelector(".state");
-        chip.className="state "+st2;
-        chip.textContent = st2==="pushed"?"in drive":st2==="dled"?"on phone":st2==="store"?"in store":st2==="none"?"to claim":"claimed";
-        el.querySelector(".meta small").textContent = bname(p.b)+(st2==="pushed"?" \u00b7 "+new Date(PUSHED[p.s].at).toLocaleDateString(undefined,{month:"short",day:"numeric"}):"");
-        btn.className="pq"+(inQ2?" queued":"");
-        btn.disabled = !!(inQ2 || st2==="pushed" || st2==="dled" || (src2 && src2.kind==="site" && SET.dest==="drive"));
-        btn.textContent = inQ2?"queued":st2==="pushed"?"in drive":st2==="dled"?"on phone":src2&&src2.kind==="copy"?(SET.dest==="drive"?"queue":"to phone"):src2&&src2.kind==="site"?(SET.dest==="phone"?"from site":"needs pull"):st2==="none"?"claim it":"ask fo";
-        if(!inQ2){ const pr=el.querySelector(".prog"); pr.hidden=true; }
-      }
+      setProg(v){ QPROG[p.s]=v; paint(); },
+      refresh(){ delete QPROG[p.s]; paint(); }
     };
   });
 }
@@ -782,24 +766,33 @@ function openPack(p){
     b.className = "pact" + (alt ? " alt" : ""); b.textContent = label; if(dis) b.disabled = true;
     b.addEventListener("click", fn); $("#psActions").appendChild(b); };
   const inQ = !!QSET[p.s] || (CUR && CUR.s === p.s) || (SITE_WAIT && SITE_WAIT.s === p.s);
-  if(inQ) mk("queued", closePack, true);
-  else if(st==="pushed") mk("in drive", closePack, true);
-  else if(st==="dled") mk("on phone", closePack, true);
+  if(inQ) mk("pulling", closePack, true);
+  else if(st==="pushed") mk("in drive \u2713", closePack, true);
+  else if(st==="dled") mk("on phone \u2713", closePack, true);
   else if(src && src.kind==="copy"){
-    mk(SET.dest==="drive" ? "push to drive" : "save to phone", () => { enqueue(p); closePack(); });
+    mk("save to drive", () => { enqueue(p); closePack(); });
+    mk("save to phone", async () => {
+      closePack();
+      const row = ROWS[p.s];
+      try{
+        await downloadPack(p, v => { if(row) row.setProg(v); });
+        DLED[p.s] = {at: Date.now()}; saveDled();
+        if(row) row.refresh();
+        toast("saved to phone: "+p.n);
+      }catch(err){ if(row) row.refresh(); toast("failed: "+p.n+" ("+((err&&err.message)||"error")+")"); }
+    }, false, true);
   } else if(src && src.kind==="site"){
-    mk("pull from the site", () => openSite(p));
-    mk("copy the claim email", () =>
-      navigator.clipboard.writeText(CLAIM_EMAIL).then(() => toast("claim email copied")).catch(() => {}), false, true);
-    $("#psHint").textContent = "the tab asks for the claim email; it is copied for you. confirm once, then tap download there. the zip lands in your downloads.";
+    mk("ask fo to pull it", () => askFo(p));
+    mk("save to phone", () => openSite(p), false, true);
+    $("#psHint").textContent = "claimed, waiting on fo: the zip is not in the store yet, so the text asks fo to pull it in. or grab it now: the tab asks for the claim email (copied for you); confirm once, then download there.";
     $("#psHint").hidden = false;
   } else if(st==="none"){
-    mk("claim it", () => openStorePage(p));
-    $("#psHint").textContent = "not claimed yet. the product page opens; claim it there and it shows up claimed here.";
+    mk("ask fo", () => askFo(p));
+    $("#psHint").textContent = "not claimed yet. the text asks fo to claim it free and pull it in; or claim it yourself on the product page.";
     $("#psHint").hidden = false;
   } else {
-    mk("ask Fo to pull it", () => askFo(p));
-    $("#psHint").textContent = "no claim link and no store copy yet. the text asks Fo to pull the pack into the store; its buttons go live here after.";
+    mk("ask fo", () => askFo(p));
+    $("#psHint").textContent = "claimed but no claim link and no store copy yet. the text asks fo to pull the pack into the store; its buttons go live here after.";
     $("#psHint").hidden = false;
   }
   mk("open the product page", () => openStorePage(p), false, true);
@@ -807,32 +800,17 @@ function openPack(p){
 }
 $("#psDone").addEventListener("click", closePack);
 
-function refreshSummary(){
-  if(!DB) return;
-  const claimed = DB.filter(p=>p.st===1).length, pulled = DB.filter(p=>p.st===2).length;
-  $("#summary").innerHTML =
-    '<span class="chip">'+DB.length+' packs</span>'+
-    '<span class="chip">'+claimed+' claimed</span>'+
-    '<span class="chip">'+pulled+' in the store</span>'+
-    '<span class="chip on">'+Object.keys(PUSHED).length+' in drive</span>'+
-    '<span class="chip">'+Object.keys(DLED).length+' on phone</span>';
-}
+function refreshSummary(){}
 
 /* ---- settings ---- */
 $("#settingsBtn").addEventListener("click", ()=>document.body.classList.add("sheet"));
 $("#backdrop").addEventListener("click", ()=>document.body.classList.remove("sheet","psheet"));
 $("#shDone").addEventListener("click", ()=>document.body.classList.remove("sheet"));
 function applySettingsUi(){
-  $("#segDrive").classList.toggle("on", SET.dest==="drive");
-  $("#segPhone").classList.toggle("on", SET.dest==="phone");
-  if(SET.dest==="phone"){ $("#folderLbl").textContent="saves to"; $("#folderVal").innerHTML="downloads folder <b>(this phone)</b>"; }
-  else { $("#folderLbl").textContent="drive folder"; $("#folderVal").innerHTML="asset library / <b>&lt;brand&gt;</b> /"; }
+  $("#folderLbl").textContent="drive folder"; $("#folderVal").innerHTML="asset library / <b>&lt;brand&gt;</b> /";
   $("#autoFetch").checked = !!SET.autoFetch;
   $("#autoPush").checked = !!SET.autoPush;
 }
-$("#segDrive").addEventListener("click", ()=>{ SET.dest="drive"; saveSet(); applySettingsUi(); });
-$("#segPhone").addEventListener("click", ()=>{ SET.dest="phone"; saveSet(); applySettingsUi();
-  toast("downloads land in this phone's downloads folder"); });
 $("#autoFetch").addEventListener("change", e=>{ SET.autoFetch=e.target.checked; saveSet();
   if(SET.autoFetch){ sweep(); toast("auto-fetch on"); } });
 $("#autoPush").addEventListener("change", e=>{ SET.autoPush=e.target.checked; saveSet();
