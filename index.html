@@ -387,7 +387,7 @@ async function pump(){
     for(let att=0; att<3 && !PAUSED; att++){
       try{
         const r = await pushPack(CUR, v=>{ CURPROG=v; updateQueueUi(); if(row) row.setProg(v); });
-        PUSHED[CUR.s]={id:r.id, at:Date.now()}; savePushed();
+        PUSHED[CUR.s]={id:r.id, n:CUR.n, at:Date.now()}; savePushed();
         toast("pushed to drive: "+CUR.n);
         done=true; break;
       }catch(err){
@@ -523,7 +523,7 @@ async function connect(){
       toast(r.status===403 ? "drive connected but file access refused: "+why : "drive check failed ("+r.status+(why?": "+why:"")+")");
     }).catch(()=>{});
     refreshSummary(); updateBrandStats();
-    resumeQueue(); sweep(); pump();
+    resumeQueue(); sweep(); pump(); verifyDrive(true);
   }catch(err){
     if(err && err.code==="auth/popup-blocked"){
       try{ await firebase.auth().signInWithRedirect(prov); }catch(e2){ toast("sign-in failed: "+e2.code); }
@@ -565,6 +565,55 @@ async function ensureFolder(name, parent){
     throw new Error("could not create the "+name+" folder (status "+cr.status+(why?": "+why:"")+")");
   }
   FOLDERS[key]=cj.id; return cj.id;
+}
+let DRIVE_CHECKED=false;
+async function verifyDrive(force){
+  if(!TOKEN || !DB) return;
+  if(DRIVE_CHECKED && !force) return;
+  if(TOKEN_EXP && Date.now()+60000>TOKEN_EXP) return;
+  DRIVE_CHECKED = true;
+  const norm = j => { const s=new Set(), n=new Set();
+    (j.files||[]).forEach(f=>{ if(f.mimeType==="application/vnd.google-apps.folder") return; s.add(f.id); n.add(f.name); });
+    return [s,n]; };
+  try{
+    const qr = await api("drive/v3/files?q="+encodeURIComponent("name='asset library' and mimeType='application/vnd.google-apps.folder' and trashed=false")+"&fields=files(id)&pageSize=5");
+    const qj = await qr.json().catch(()=>({}));
+    let present=new Set(), names=new Set();
+    const rootId = qj.files && qj.files.length ? qj.files[0].id : null;
+    if(rootId){
+      const fr = await api("drive/v3/files?q="+encodeURIComponent("'"+rootId+"' in parents and trashed=false")+"&fields=files(id,name,mimeType)&pageSize=200");
+      const [s1,n1] = norm(await fr.json().catch(()=>({})));
+      s1.forEach(x=>present.add(x)); n1.forEach(x=>names.add(x));
+      const cr = await api("drive/v3/files?q="+encodeURIComponent("'"+rootId+"' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false")+"&fields=files(id)&pageSize=50");
+      const cj = await cr.json().catch(()=>({}));
+      for(const k of (cj.files||[])){
+        const sr = await api("drive/v3/files?q="+encodeURIComponent("'"+k.id+"' in parents and trashed=false")+"&fields=files(id,name)&pageSize=200");
+        const [s2,n2] = norm(await sr.json().catch(()=>({})));
+        s2.forEach(x=>present.add(x)); n2.forEach(x=>names.add(x));
+      }
+      // drop ids/names we already counted as folders
+    } else {
+      // folder itself is gone or renamed: fall back to checking each record by id
+      const ids = Object.keys(PUSHED).filter(sid=>PUSHED[sid] && PUSHED[sid].id);
+      for(let i=0;i<ids.length;i+=8){
+        await Promise.all(ids.slice(i,i+8).map(async sid=>{
+          try{ const r = await api("drive/v3/files/"+encodeURIComponent(PUSHED[sid].id)+"?fields=id");
+            if(r.status===404){ delete PUSHED[sid]; }
+          }catch(e){}
+        }));
+      }
+      savePushed();
+      return;
+    }
+    let cleared=0;
+    Object.keys(PUSHED).forEach(sid=>{
+      const rec=PUSHED[sid];
+      if(!rec) return;
+      if(!present.has(rec.id) && !(rec.n && names.has(rec.n))){ delete PUSHED[sid]; cleared++; }
+    });
+    if(cleared){ savePushed(); renderRows(); updateBrandStats();
+      toast("drive check: "+cleared+" zip"+(cleared===1?"":"s")+" gone from drive, can push again"); }
+  }catch(e){}
 }
 async function pushPack(p, onProg){
   const src = (INDEX||{})[p.s];
@@ -833,7 +882,24 @@ function openPack(p){
     b.addEventListener("click", fn); $("#psActions").appendChild(b); };
   const inQ = !!QSET[p.s] || (CUR && CUR.s === p.s) || (SITE_WAIT && SITE_WAIT.s === p.s);
   if(inQ) mk("pulling", closePack, true);
-  else if(st==="pushed") mk("in drive \u2713", closePack, true);
+  else if(st==="pushed"){
+    mk("in drive \u2713", closePack, true);
+    const rec = PUSHED[p.s];
+    if(rec && rec.id){
+      api("drive/v3/files/"+encodeURIComponent(rec.id)+"?fields=id").then(r=>{
+        if(r.status===404){
+          delete PUSHED[p.s]; savePushed(); renderRows(); updateBrandStats();
+          if(PSPACK && PSPACK.s===p.s){
+            const old=[...$("#psActions").children].find(b=>b.textContent==="in drive \u2713");
+            if(old){ const nb=document.createElement("button"); nb.className="pact";
+              nb.textContent="save to drive"; nb.addEventListener("click", ()=>{ enqueue(p); closePack(); });
+              old.replaceWith(nb); }
+          }
+          toast("gone from drive: "+p.n+" (can push again)");
+        }
+      }).catch(()=>{});
+    }
+  }
   else if(st==="dled") mk("on phone \u2713", closePack, true);
   else if(src && src.kind==="copy"){
     mk("save to drive", () => { enqueue(p); closePack(); });
@@ -914,6 +980,7 @@ applySettingsUi();
     });
   }
   resumeQueue(savedQ);
+  if(TOKEN) verifyDrive();
   loadIndex();
 })();
 </script>
