@@ -335,8 +335,7 @@ function resumeQueue(saved){
   if(!TOKEN || (TOKEN_EXP && Date.now()+60000>TOKEN_EXP)) return;
   let added=0;
   ids.forEach(id=>{ const p=DB.find(x=>x.s===id); if(p && enqueue(p)) added++; });
-  saveQueue();
-  if(added) toast("resumed "+added+" queued push"+(added===1?"":"es"));
+  if(added){ saveQueue(); toast("resumed "+added+" queued push"+(added===1?"":"es")); }
 }
 function enqueueBrand(b){ let n=0; DB.filter(p=>(p.b||"other")===b).forEach(p=>{ if(enqueue(p)) n++; }); return n; }
 function sweep(){
@@ -487,6 +486,7 @@ async function loadIndex(){
   }
   catch(e){ INDEX = {}; toast("store index unreachable, push disabled for now"); }
   if(DB && DB.length){ renderRows(); updateBrandStats(); }
+  resumeQueue();
 }
 
 /* ---- auth ---- */
@@ -895,7 +895,7 @@ applySettingsUi();
       toast("restored your database"+dbStamp(saved));
     }
   }catch(e){}
-  restoreUi(savedUi); resumeQueue(savedQ);
+  restoreUi(savedUi);
   if(initFb()){
     try{
       const rr = await firebase.auth().getRedirectResult();
@@ -913,6 +913,7 @@ applySettingsUi();
       }
     });
   }
+  resumeQueue(savedQ);
   loadIndex();
 })();
 </script>
