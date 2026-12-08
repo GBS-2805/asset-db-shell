@@ -621,6 +621,8 @@ async function verifyDrive(force){
     Object.keys(PUSHED).forEach(sid=>{
       const rec=PUSHED[sid];
       if(!rec) return;
+      if((CUR && CUR.s===sid) || QSET[sid]) return;
+      if(rec.at && Date.now()-rec.at<90000) return;
       if(!present.has(rec.id) && !(rec.n && names.has(rec.n))){ delete PUSHED[sid]; cleared++; }
     });
     if(cleared){ savePushed(); renderRows(); updateBrandStats();
