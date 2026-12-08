@@ -595,14 +595,17 @@ async function verifyDrive(force){
     } else {
       // folder itself is gone or renamed: fall back to checking each record by id
       const ids = Object.keys(PUSHED).filter(sid=>PUSHED[sid] && PUSHED[sid].id);
+      let cleared2=0;
       for(let i=0;i<ids.length;i+=8){
         await Promise.all(ids.slice(i,i+8).map(async sid=>{
           try{ const r = await api("drive/v3/files/"+encodeURIComponent(PUSHED[sid].id)+"?fields=id");
-            if(r.status===404){ delete PUSHED[sid]; }
+            if(r.status===404){ delete PUSHED[sid]; cleared2++; }
           }catch(e){}
         }));
       }
       savePushed();
+      if(cleared2){ renderRows(); updateBrandStats();
+        toast("drive check: "+cleared2+" zip"+(cleared2===1?"":"s")+" gone from drive, can push again"); }
       return;
     }
     let cleared=0;
