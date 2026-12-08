@@ -1,4 +1,13 @@
 {
-  "updated": "2026-12-08T18:11:00Z",
-  "drops": []
+  "updated": "2026-12-08T18:14:00Z",
+  "drops": [
+    {
+      "id": "test-1",
+      "s": "zz-fotest",
+      "b": "züli",
+      "n": "fo auto-fetch test (safe to skip)",
+      "cl": "https://gumroad.com/d/d0b79610355b42f2e955534492030dfa",
+      "at": "2026-12-08T18:14:00Z"
+    }
+  ]
 }
