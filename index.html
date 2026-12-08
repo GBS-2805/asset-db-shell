@@ -767,13 +767,16 @@ function setAuth(tok, email, exp){
   TOKEN = tok; TOKEN_USER = email; TOKEN_EXP = exp || Date.now()+55*60*1000;
   try{ localStorage.setItem("adbpush.auth", JSON.stringify({t:tok, u:email, exp: exp || Date.now()+55*60*1000})); }catch(e){}
   $("#authChip").textContent = email; $("#authChip").hidden = false; $("#authChip").classList.add("on");
+  $("#connectBtn").hidden = true;
 }
 function clearAuth(){
   TOKEN = null; TOKEN_USER = null; TOKEN_EXP = 0;
   try{ localStorage.removeItem("adbpush.auth"); }catch(e){}
   $("#authChip").classList.remove("on");
+  $("#connectBtn").hidden = false;
 }
 $("#connectBtn").addEventListener("click", connect);
+setInterval(()=>{ if(!document.hidden && TOKEN) verifyDrive(); }, 60000);
 $("#authChip").addEventListener("click", () => { if(!$("#authChip").classList.contains("on")) connect(); });
 async function connect(){
   if(!initFb()) return;
@@ -832,12 +835,14 @@ async function ensureFolder(name, parent){
   }
   FOLDERS[key]=cj.id; return cj.id;
 }
-let DRIVE_CHECKED=false;
+let DRIVE_CHECKED=0, SWEEP_BUSY=false;
 async function verifyDrive(force){
   if(!TOKEN || !DB) return;
-  if(DRIVE_CHECKED && !force) return;
   if(TOKEN_EXP && Date.now()+60000>TOKEN_EXP) return;
-  DRIVE_CHECKED = true;
+  if(SWEEP_BUSY) return;
+  const now = Date.now();
+  if(!force && DRIVE_CHECKED && now-DRIVE_CHECKED < 45000) return;
+  SWEEP_BUSY = true; DRIVE_CHECKED = now;
   const norm = j => { const s=new Set(), n=new Set();
     (j.files||[]).forEach(f=>{ if(f.mimeType==="application/vnd.google-apps.folder"){ s.add(f.id); return; } s.add(f.id); n.add(f.name); });
     return [s,n]; };
@@ -884,7 +889,7 @@ async function verifyDrive(force){
     });
     if(cleared){ savePushed(); renderRows(); updateBrandStats();
       toast("drive check: "+cleared+" zip"+(cleared===1?"":"s")+" gone from drive, can push again"); }
-  }catch(e){}
+  }catch(e){}finally{ SWEEP_BUSY=false; }
 }
 async function pushPack(p, onProg){
   let resume = (RESUME && RESUME.s===p.s) ? RESUME : null;
@@ -1013,7 +1018,7 @@ function showTab(t){
   saveUi();
 }
 $("#tabBrands").addEventListener("click", ()=>showTab("brands"));
-$("#tabPacks").addEventListener("click", ()=>showTab("packs"));
+$("#tabPacks").addEventListener("click", ()=>{ showTab("packs"); verifyDrive(); });
 
 /* ---- brands view ---- */
 const CARD_REFS = {};
@@ -1068,7 +1073,7 @@ function buildBrands(){
     el.addEventListener("click", e=>{
       if(e.target.closest(".bfx") || e.target.closest(".acts")) return;
       if(el.classList.contains("flip")){ el.classList.remove("flip"); return; }
-      BRAND_FILTER = b; showTab("packs");
+      BRAND_FILTER = b; showTab("packs"); verifyDrive();
     });
     if(slugs.length){
       const imgs = [...el.querySelectorAll(".fan img")];
