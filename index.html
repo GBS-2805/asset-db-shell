@@ -300,6 +300,10 @@ try{ DLED = JSON.parse(localStorage.getItem("adbpush.downloaded")||"{}"); }catch
 try{ SET = Object.assign(SET, JSON.parse(localStorage.getItem("adbpush.settings")||"{}")); }catch(e){}
 SET.dest="drive";
 const savePushed = () => localStorage.setItem("adbpush.pushed", JSON.stringify(PUSHED));
+let RESUME=null; try{ RESUME=JSON.parse(localStorage.getItem("adbpush.upload")||"null"); }catch(e){}
+const saveUpload = (s,url,offset,total,n)=>{ RESUME={s,url,offset,total,n};
+  try{ localStorage.setItem("adbpush.upload", JSON.stringify(RESUME)); }catch(e){} };
+const clearUpload = ()=>{ RESUME=null; try{ localStorage.removeItem("adbpush.upload"); }catch(e){} };
 const saveDled = () => localStorage.setItem("adbpush.downloaded", JSON.stringify(DLED));
 const saveSet = () => localStorage.setItem("adbpush.settings", JSON.stringify(SET));
 
@@ -629,27 +633,63 @@ async function pushPack(p, onProg){
       clearAuth(); toast("drive session expired, tap a pack to reconnect"); throw new Error("drive session expired, connect again");
     }
   }
-  const rootId = await ensureFolder(DRIVE_FOLDER, null);
-  const folderId = await ensureFolder(p.b||"other", rootId);
-  const head = await fetch(src, {method:"HEAD"});
-  const total = parseInt(head.headers.get("content-length")||"0",10);
-  if(!total) throw new Error("source did not report a size");
-  const res = await api("upload/drive/v3/files?uploadType=resumable&fields=id,name",
-    {method:"POST", headers:{"Content-Type":"application/json"},
-     body: JSON.stringify({name: p.n + ".zip", mimeType:"application/zip", parents:[folderId]})});
-  let url = res.headers.get("location") || res.headers.get("x-goog-upload-url");
-  const upid = res.headers.get("x-guploader-uploadid");
-  if(!url && upid) url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id="+upid;
+  const resume = (RESUME && RESUME.s===p.s && RESUME.url && RESUME.total) ? RESUME : null;
+  let url = null, offset = 0, total = 0;
+  if(resume){
+    const head = await fetch(src, {method:"HEAD"});
+    const hsize = parseInt(head.headers.get("content-length")||"0",10);
+    if(hsize && hsize===resume.total){
+      total = hsize;
+      try{
+        const pr = await fetch(resume.url, {method:"PUT", headers:{"Content-Range":"bytes */"+total}});
+        if(pr.status===308){
+          const m = (pr.headers.get("range")||"").match(/bytes=0-(\d+)/);
+          offset = m ? parseInt(m[1],10)+1 : (resume.offset||0);
+          if(offset<=total){
+            url = resume.url;
+            if(offset) toast("resuming "+p.n+" at "+Math.round(offset/total*100)+"%");
+          }
+        } else if(pr.status===200 || pr.status===201){
+          onProg&&onProg(1); clearUpload(); return await pr.json();
+        }
+      }catch(e){}
+    }
+  }
   if(!url){
-    let why = "";
-    try{ const tb = await res.text(); if(tb.trim()) why = ": "+tb.slice(0,140); }catch(e){}
-    throw new Error("drive did not start the upload (status "+res.status+why+")");
+    const rootId = await ensureFolder(DRIVE_FOLDER, null);
+    const folderId = await ensureFolder(p.b||"other", rootId);
+    const head = await fetch(src, {method:"HEAD"});
+    total = parseInt(head.headers.get("content-length")||"0",10);
+    if(!total) throw new Error("source did not report a size");
+    const res = await api("upload/drive/v3/files?uploadType=resumable&fields=id,name",
+      {method:"POST", headers:{"Content-Type":"application/json"},
+       body: JSON.stringify({name: p.n + ".zip", mimeType:"application/zip", parents:[folderId]})});
+    url = res.headers.get("location") || res.headers.get("x-goog-upload-url");
+    const upid = res.headers.get("x-guploader-uploadid");
+    if(!url && upid) url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id="+upid;
+    if(!url){
+      let why = "";
+      try{ const tb = await res.text(); if(tb.trim()) why = ": "+tb.slice(0,140); }catch(e){}
+      throw new Error("drive did not start the upload (status "+res.status+why+")");
+    }
+    offset = 0;
   }
   const resp = await fetch(src);
   if(!resp.ok) throw new Error("store copy unreachable ("+resp.status+")");
   const reader = resp.body.getReader();
   const CHUNK = 8*1024*1024;
-  let pending = new Uint8Array(0), offset = 0;
+  let pending = new Uint8Array(0);
+  if(offset > 0){
+    let skip = offset;
+    while(skip > 0){
+      const {done, value} = await reader.read();
+      if(done) throw new Error("source ended before the resumed offset");
+      if(value && value.length){
+        if(value.length <= skip){ skip -= value.length; }
+        else { pending = value.subarray(skip); skip = 0; }
+      }
+    }
+  }
   while(true){
     const {done, value} = await reader.read();
     if(value && value.length){
@@ -661,10 +701,11 @@ async function pushPack(p, onProg){
       const slice = (!last && pending.length > CHUNK) ? pending.subarray(0, CHUNK) : pending;
       const range = "bytes "+offset+"-"+(offset+slice.length-1)+"/"+total;
       const up = await fetch(url, {method:"PUT", headers:{"Content-Range":range}, body: slice});
-      if(up.status===200 || up.status===201){ onProg&&onProg(1); return await up.json(); }
+      if(up.status===200 || up.status===201){ onProg&&onProg(1); clearUpload(); return await up.json(); }
       if(up.status!==308) throw new Error("upload stalled ("+up.status+")");
       offset += slice.length;
       pending = pending.subarray(slice.length);
+      saveUpload(p.s, url, offset, total, p.n);
       onProg&&onProg(Math.min(.99, offset/total));
     }
     if(done) break;
@@ -783,6 +824,15 @@ function updateBrandStats(){
 const ROWS = {};
 function buildFilters(){}
 let QTO=null;
+let SCRTO=null;
+window.addEventListener("scroll", ()=>{ if(!DB) return; clearTimeout(SCRTO);
+  SCRTO=setTimeout(()=>{ try{ localStorage.setItem("adbpush.scroll", String(Math.round(window.scrollY))); }catch(e){} }, 250);
+}, {passive:true});
+function restoreScroll(){
+  try{ const sy = parseInt(localStorage.getItem("adbpush.scroll")||"0",10);
+    if(sy>0){ requestAnimationFrame(()=>window.scrollTo(0,sy)); setTimeout(()=>window.scrollTo(0,sy), 400); }
+  }catch(e){}
+}
 $("#q").addEventListener("input", e=>{ SEARCH=e.target.value.trim(); $("#qClear").hidden=!SEARCH; clearTimeout(QTO); QTO=setTimeout(renderRows,160); });
 $("#qClear").addEventListener("click", ()=>{ SEARCH=""; $("#q").value=""; $("#qClear").hidden=true; renderRows(); });
 $("#sort").addEventListener("change", e=>{ SORTK=e.target.value; renderRows(); });
@@ -964,7 +1014,7 @@ applySettingsUi();
       toast("restored your database"+dbStamp(saved));
     }
   }catch(e){}
-  restoreUi(savedUi);
+  restoreUi(savedUi); restoreScroll();
   if(initFb()){
     try{
       const rr = await firebase.auth().getRedirectResult();
@@ -983,6 +1033,10 @@ applySettingsUi();
     });
   }
   resumeQueue(savedQ);
+  if(RESUME && RESUME.s && RESUME.url && !PUSHED[RESUME.s]){
+    const rp = DB.find(x=>x.s===RESUME.s);
+    if(rp && TOKEN && !(TOKEN_EXP && Date.now()+60000>TOKEN_EXP)) enqueue(rp);
+  }
   if(TOKEN) verifyDrive();
   loadIndex();
 })();
