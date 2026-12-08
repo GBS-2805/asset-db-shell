@@ -173,6 +173,11 @@ body.psheet #psheet{transform:translateY(0)}
 .pact:disabled{opacity:.45}
 .pact.alt{background:none; border:1px solid #332d25}
 .pshint{font-size:12.5px; color:var(--dim); line-height:1.5; margin-top:10px}
+.ppanel{margin-top:10px}
+.pplab{font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); font-weight:500}
+.ppbar{height:6px; border-radius:6px; background:rgba(255,255,255,.08); margin-top:8px; overflow:hidden}
+.ppfill{height:100%; width:0%; border-radius:6px; background:var(--peri); transition:width .25s ease-out}
+.ppcount{font-size:13px; font-weight:600; margin-top:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .sh-title{display:flex; justify-content:space-between; align-items:center;
   font-size:15px; font-weight:600; margin-bottom:14px}
 #shDone{font-size:13px; color:var(--peri); font-weight:600}
@@ -262,13 +267,14 @@ body.psheet #psheet{transform:translateY(0)}
   <div class="setrow"><span>auto-push new claims<small>claimed packs with a store copy queue on their own, any brand</small></span>
     <span class="switch"><input type="checkbox" id="autoPush"><i></i></span></div>
   <div class="sh-label">fetch source</div>
-  <div class="src">a pack with a store copy streams straight to drive. a pack with only a claim link waits for fo to pull it in; saving to the phone lives in each pack&rsquo;s sheet.</div>
+  <div class="src">a pack with a store copy streams straight to drive. a pack with only a claim link waits for fo to pull it in, or push the zip you downloaded yourself straight from its sheet.</div>
 </div>
 <div id="psheet">
   <div class="pshead"><img id="psCover" alt=""><div><b id="psName"></b><small id="psMeta"></small></div>
     <span id="psDone">done</span></div>
   <div id="psActions"></div>
   <div class="pshint" id="psHint" hidden></div>
+  <input type="file" id="psFile" accept=".zip,application/zip,application/x-zip-compressed" hidden>
 </div>
 <div id="toast"></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -307,23 +313,27 @@ const clearUpload = ()=>{ RESUME=null; try{ localStorage.removeItem("adbpush.upl
 const CHUNK = 8*1024*1024;
 const MIMES = {"png":"image/png","jpg":"image/jpeg","jpeg":"image/jpeg","gif":"image/gif","webp":"image/webp","svg":"image/svg+xml","bmp":"image/bmp","tif":"image/tiff","tiff":"image/tiff","ico":"image/x-icon","pdf":"application/pdf","psd":"image/vnd.adobe.photoshop","ai":"application/postscript","eps":"application/postscript","ttf":"font/ttf","otf":"font/otf","woff":"font/woff","woff2":"font/woff2","mp4":"video/mp4","mov":"video/quicktime","mp3":"audio/mpeg","wav":"audio/wav","txt":"text/plain","csv":"text/csv","json":"application/json","html":"text/html","css":"text/css","js":"text/javascript"};
 function guessMime(name){ const m=/\.([a-z0-9]+)$/i.exec(name); return m ? (MIMES[m[1].toLowerCase()]||"application/octet-stream") : "application/octet-stream"; }
+function isLocalSrc(s){ return !!(s && s.local); }
+async function readRange(src, a, b){
+  if(isLocalSrc(src)){ const ab = await src.file.slice(a, b+1).arrayBuffer(); return new Uint8Array(ab); }
+  const r = await fetch(src, {headers:{Range:"bytes="+a+"-"+b}});
+  if(!r.ok && r.status!==206) throw new Error("zip range unreachable ("+r.status+")");
+  return new Uint8Array(await r.arrayBuffer());
+}
 async function zipPlan(src){
-  const head = await fetch(src, {method:"HEAD"});
-  const len = parseInt(head.headers.get("content-length")||"0",10);
+  let len = 0;
+  if(isLocalSrc(src)){ len = src.size||0; }
+  else { const head = await fetch(src, {method:"HEAD"}); len = parseInt(head.headers.get("content-length")||"0",10); }
   if(!len) return null;
   const tailN = Math.min(65557, len);
-  const tailRes = await fetch(src, {headers:{Range:"bytes="+(len-tailN)+"-"+(len-1)}});
-  if(!tailRes.ok && tailRes.status!==206) throw new Error("zip tail unreachable ("+tailRes.status+")");
-  const tail = new Uint8Array(await tailRes.arrayBuffer());
+  const tail = await readRange(src, len-tailN, len-1);
   let e = -1;
   for(let i=tail.length-22; i>=0; i--){ if(tail[i]===0x50&&tail[i+1]===0x4b&&tail[i+2]===0x05&&tail[i+3]===0x06){ e=i; break; } }
   if(e<0) return null;
   const totalEnt = tail[e+10] | tail[e+11]<<8;
   const cdOff = (tail[e+16] | tail[e+17]<<8 | tail[e+18]<<16 | tail[e+19]<<24)>>>0;
   if(totalEnt===0xFFFF || cdOff===0xFFFFFFFF || cdOff+22>len) return null;
-  const cdRes = await fetch(src, {headers:{Range:"bytes="+cdOff+"-"+(len-1)}});
-  if(!cdRes.ok && cdRes.status!==206) throw new Error("zip directory unreachable ("+cdRes.status+")");
-  const cd = new Uint8Array(await cdRes.arrayBuffer());
+  const cd = await readRange(src, cdOff, len-1);
   const entries=[]; let q=0;
   while(q+4<=cd.length && cd[q]===0x50 && cd[q+1]===0x4b && cd[q+2]===0x01 && cd[q+3]===0x02){
     const flags = cd[q+8] | cd[q+9]<<8;
@@ -403,10 +413,9 @@ async function pushUnzipped(p, src, plan, onProg){
   for(let i=0;i<plan.length;i++){
     const e = plan[i];
     if(i<startI){ done += e.usize; continue; }
-    const lhRes = await fetch(src, {headers:{Range:"bytes="+e.localOff+"-"+(e.localOff+29)}});
-    if(!lhRes.ok && lhRes.status!==206) throw new Error("zip header unreachable ("+lhRes.status+")");
-    const lh = new Uint8Array(await lhRes.arrayBuffer());
+    const lh = await readRange(src, e.localOff, e.localOff+29);
     if(lh.length<30) throw new Error("zip header short read");
+    onProg && onProg(Math.min(.99, done/totalBytes), {i:i, n:plan.length, name:e.name});
     const nlen = lh[26] | lh[27]<<8, elen = lh[28] | lh[29]<<8;
     const dataStart = e.localOff + 30 + nlen + elen;
     let url = null, off = 0, total = e.usize;
@@ -420,7 +429,7 @@ async function pushUnzipped(p, src, plan, onProg){
           url = curUrl;
         } else if(pr.status===200 || pr.status===201){
           ids.push((await pr.json()).id); done += e.usize;
-          saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1, ids: ids});
+          saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1, ids: ids, local: isLocalSrc(src)});
           onProg && onProg(Math.min(.99, done/totalBytes));
           continue;
         }
@@ -435,16 +444,20 @@ async function pushUnzipped(p, src, plan, onProg){
       if(!url && upid) url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id="+upid;
       if(!url) throw new Error("drive did not start the upload (status "+res.status+")");
     }
-    const dRes = await fetch(src, {headers:{Range:"bytes="+dataStart+"-"+(dataStart+e.csize-1)}});
-    if(!dRes.ok && dRes.status!==206) throw new Error("zip data unreachable ("+dRes.status+")");
-    let stream = dRes.body;
+    let stream = null;
+    if(isLocalSrc(src)) stream = src.file.slice(dataStart, dataStart+e.csize).stream();
+    else {
+      const dRes = await fetch(src, {headers:{Range:"bytes="+dataStart+"-"+(dataStart+e.csize-1)}});
+      if(!dRes.ok && dRes.status!==206) throw new Error("zip data unreachable ("+dRes.status+")");
+      stream = dRes.body;
+    }
     if(e.method===8) stream = stream.pipeThrough(new DecompressionStream("deflate-raw"));
-    const save = (o,u,t)=>{ saveUpload(p.s, u, o, t, e.name, src, {mode:'uz', e:i, next:i, ids: ids}); };
+    const save = (o,u,t)=>{ saveUpload(p.s, u, o, t, e.name, src, {mode:'uz', e:i, next:i, ids: ids, local: isLocalSrc(src)}); };
     const prog = (o)=>{ onProg && onProg(Math.min(.99, (done+o)/totalBytes)); };
     const fid = await uploadStream(url, stream.getReader(), total, off, prog, save);
     ids.push(fid.id);
     done += e.usize;
-    saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1, ids: ids});
+    saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1, ids: ids, local: isLocalSrc(src)});
     onProg && onProg(Math.min(.99, done/totalBytes));
   }
   clearUpload();
@@ -479,6 +492,7 @@ function enqueue(p){
 function saveQueue(){ try{ localStorage.setItem("adbpush.queue", JSON.stringify(QUEUE.map(p=>p.s).concat(CUR?[CUR.s]:[]))); }catch(e){} }
 function resumeUpload(){
   if(!DB || !RESUME || !RESUME.s || PUSHED[RESUME.s]) return;
+  if(RESUME.local){ clearUpload(); toast("the picked zip didn\u2019t survive the reload, push it again from the pack sheet"); return; }
   if(RESUME.mode!=='uz' && !RESUME.url) return;
   if(QSET[RESUME.s] || (CUR && CUR.s===RESUME.s)) return;
   const rp = DB.find(x=>x.s===RESUME.s);
@@ -496,6 +510,68 @@ function resumeQueue(saved){
   if(added){ saveQueue(); toast("resumed "+added+" queued push"+(added===1?"":"es")); }
 }
 function enqueueBrand(b){ let n=0; DB.filter(p=>(p.b||"other")===b).forEach(p=>{ if(enqueue(p)) n++; }); return n; }
+const PH = {pushing:null};
+function mkPhone(p){
+  const b = document.createElement("button");
+  b.className = "pact";
+  b.innerHTML = '<svg width="15" height="20" viewBox="0 0 15 20" fill="none" style="vertical-align:-4px;margin-right:8px"><rect x="1.5" y="1.5" width="12" height="17" rx="3" stroke="var(--peri)" stroke-width="2"/><circle cx="7.5" cy="15.6" r="1.1" fill="var(--peri)"/></svg>push from phone';
+  b.addEventListener("click", () => { $("#psFile").click(); });
+  $("#psActions").appendChild(b);
+}
+function phonePanel(totalF, totalB){
+  $("#psActions").innerHTML =
+    '<div class="ppanel"><div class="pplab">pushing from this phone</div>'+
+    '<div class="ppbar"><div class="ppfill" id="ppFill"></div></div>'+
+    '<div class="ppcount" id="ppCount">0 / '+totalF+' files \u00b7 0 kb of '+fmtSize(totalB)+'</div>'+
+    '<div class="pshint">keep this screen open until it finishes (closing means picking the zip again)</div></div>';
+}
+let ppLast = 0;
+function phoneProg(frac, info){
+  if(!PH.pushing) return;
+  const now = Date.now();
+  if(now-ppLast<150 && frac<0.99) return;
+  ppLast = now;
+  const f=$("#ppFill"), c=$("#ppCount");
+  if(!f || !c) return;
+  f.style.width = Math.round(frac*100)+"%";
+  if(info && PH.pushing){
+    c.textContent = info.i+" / "+PH.pushing.total+" files \u00b7 "+fmtSize(Math.round(frac*PH.pushing.bytes))+" of "+fmtSize(PH.pushing.bytes)+(info.name?" \u00b7 "+info.name:"");
+  }
+}
+async function startPhonePush(p, file){
+  if(!p || !file) return;
+  if(PH.pushing){ toast("a push from phone is already running"); return; }
+  if(QSET[p.s] || (CUR && CUR.s===p.s)){ toast("already pushing "+p.n); return; }
+  if(packState(p)==="pushed"){ toast("already in drive: "+p.n); return; }
+  const staleTok = !TOKEN || (TOKEN_EXP && Date.now()+60000>TOKEN_EXP);
+  if(staleTok){ await connect(); if(!TOKEN) return; }
+  const src = {local:true, file:file, size:file.size, name:file.name};
+  let plan = null;
+  try{ plan = await zipPlan(src); }catch(e){}
+  if(!plan){ toast("that file doesn\u2019t look like a zip we can unpack"); return; }
+  QSET[p.s]=1; PH.pushing = {s:p.s, total:plan.length, bytes:plan.reduce((a,e)=>a+e.usize,0)};
+  ppLast = 0;
+  const row = ROWS[p.s]; if(row) row.refresh();
+  phonePanel(PH.pushing.total, PH.pushing.bytes);
+  try{
+    const res = await pushUnzipped(p, src, plan, phoneProg);
+    PUSHED[p.s] = {id:res.id, ids:res.ids, n:p.n, at:Date.now()}; savePushed();
+    delete QSET[p.s]; PH.pushing=null;
+    if(row) row.refresh(); updateBrandStats();
+    toast("pushed to drive: "+p.n);
+    if(PSPACK && PSPACK.s===p.s) openPack(p);
+  }catch(err){
+    clearUpload(); delete QSET[p.s]; PH.pushing=null;
+    if(row) row.refresh();
+    toast("failed: "+p.n+" ("+((err&&err.message)||"error")+")");
+    if(PSPACK && PSPACK.s===p.s) openPack(p);
+  }
+}
+$("#psFile").addEventListener("change", (ev)=>{
+  const f = ev.target.files && ev.target.files[0];
+  ev.target.value = "";
+  if(f && PSPACK) startPhonePush(PSPACK, f);
+});
 function sweep(){
   if(!DB) return;
   if(SET.autoFetch) DB.filter(p=>SET.brandAuto[p.b||"other"]).forEach(enqueue);
@@ -779,7 +855,8 @@ async function verifyDrive(force){
   }catch(e){}
 }
 async function pushPack(p, onProg){
-  const resume = (RESUME && RESUME.s===p.s) ? RESUME : null;
+  let resume = (RESUME && RESUME.s===p.s) ? RESUME : null;
+  if(resume && resume.local){ clearUpload(); resume = null; }
   const src = (INDEX||{})[p.s] || (resume && resume.src) || null;
   if(!src) throw new Error("no store copy yet");
   const staleTok = !TOKEN || (TOKEN_EXP && Date.now()+60000>TOKEN_EXP);
@@ -1132,22 +1209,24 @@ function openPack(p){
       }catch(err){ if(row) row.refresh(); toast("failed: "+p.n+" ("+((err&&err.message)||"error")+")"); }
     }, false, true);
   } else if(src && src.kind==="site"){
-    mk("ask fo to pull it", () => askFo(p));
+    mkPhone(p);
+    mk("ask fo to pull it", () => askFo(p), false, true);
     mk("save to phone", () => openSite(p), false, true);
-    $("#psHint").textContent = "claimed, waiting on fo: the zip is not in the store yet, so the text asks fo to pull it in. or grab it now: the tab asks for the claim email (copied for you); confirm once, then download there.";
+    $("#psHint").textContent = "claimed, waiting on fo: the zip is not in the store yet. fastest: grab it on the product page (the tab asks for the claim email, copied for you), download it, then push from phone here. or ask fo to pull it in.";
     $("#psHint").hidden = false;
   } else if(st==="none"){
     mk("ask fo", () => askFo(p));
     $("#psHint").textContent = "not claimed yet. the text asks fo to claim it free and pull it in; or claim it yourself on the product page.";
     $("#psHint").hidden = false;
   } else {
-    mk("ask fo", () => askFo(p));
-    $("#psHint").textContent = "claimed but no claim link and no store copy yet. the text asks fo to pull the pack into the store; its buttons go live here after.";
+    mkPhone(p);
+    mk("ask fo", () => askFo(p), false, true);
+    $("#psHint").textContent = "claimed but no claim link and no store copy yet. push from phone if you already have the zip, or the text asks fo to pull the pack into the store.";
     $("#psHint").hidden = false;
   }
   mk("open the product page", () => openStorePage(p), false, true);
   document.body.classList.add("psheet");
-  PSHIST=true; try{ history.pushState({adb:1},""); }catch(e){}
+  if(!PSHIST){ PSHIST=true; try{ history.pushState({adb:1},""); }catch(e){} }
 }
 $("#psDone").addEventListener("click", closePack);
 
