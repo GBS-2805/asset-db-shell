@@ -543,7 +543,9 @@ async function pushPack(p, onProg){
   const res = await api("upload/drive/v3/files?uploadType=resumable&fields=id,name",
     {method:"POST", headers:{"Content-Type":"application/json"},
      body: JSON.stringify({name: p.n + ".zip", mimeType:"application/zip", parents:[folderId]})});
-  const url = res.headers.get("location") || res.headers.get("x-goog-upload-url");
+  let url = res.headers.get("location") || res.headers.get("x-goog-upload-url");
+  const upid = res.headers.get("x-guploader-uploadid");
+  if(!url && upid) url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id="+upid;
   if(!url){
     let why = "";
     try{ const tb = await res.text(); if(tb.trim()) why = ": "+tb.slice(0,140); }catch(e){}
