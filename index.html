@@ -701,13 +701,26 @@ function jsonSlice(text, after){
   }
   throw new Error("unterminated array in db");
 }
+function dedupePacks(packs){
+  const nk = s => (s||"").toLowerCase().replace(/\s+/g," ").trim().normalize("NFKD").replace(/[\u0300-\u036f]/g,"");
+  const score = q => (q.st||0)*4 + (q.cl?2:0) + Math.min((q.by||0)/1e6, 2);
+  const seen = new Map(); const out = [];
+  for(const p of packs){
+    const k = (p.b||"other") + "|" + nk(p.n);
+    const prev = seen.get(k);
+    if(!prev){ seen.set(k,p); out.push(p); continue; }
+    if((p.pb||0) !== (prev.pb||0)){ out.push(p); continue; }
+    if(score(p) > score(prev)){ const i = out.indexOf(prev); out[i] = p; seen.set(k,p); }
+  }
+  return out;
+}
 function parseDb(text){
   const m = text.match(/const\s+PACKS\s*=/);
   if(!m) throw new Error("no PACKS array found");
   const packs = JSON.parse(jsonSlice(text, m.index + m[0].length));
   const c = text.match(/const\s+COVERS\s*=/);
   const covers = c ? JSON.parse(jsonSlice(text, c.index + c[0].length)) : {};
-  return {packs, covers};
+  return {packs: dedupePacks(packs), covers};
 }
 $("#pickBtn").addEventListener("click", ()=>$("#dbFile").click());
 $("#swapDbBtn").addEventListener("click", ()=>$("#dbFile").click());
@@ -774,6 +787,7 @@ async function mergeDrops(){
         added++;
       });
       if(added||linked){
+        DB = dedupePacks(DB);
         buildBrands(); updateBrandStats(); refreshSummary();
         if(FILTER_TAB==="packs") showTab("packs");
         toast("auto-fetch pulled "+(added+linked)+" pack"+((added+linked)===1?"":"s")+" from mail");
