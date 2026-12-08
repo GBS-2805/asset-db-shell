@@ -840,9 +840,7 @@ async function verifyDrive(force){
   if(!TOKEN || !DB) return;
   if(TOKEN_EXP && Date.now()+60000>TOKEN_EXP) return;
   if(SWEEP_BUSY) return;
-  const now = Date.now();
-  if(!force && DRIVE_CHECKED && now-DRIVE_CHECKED < 45000) return;
-  SWEEP_BUSY = true; DRIVE_CHECKED = now;
+  SWEEP_BUSY = true; DRIVE_CHECKED = Date.now();
   const norm = j => { const s=new Set(), n=new Set();
     (j.files||[]).forEach(f=>{ if(f.mimeType==="application/vnd.google-apps.folder"){ s.add(f.id); return; } s.add(f.id); n.add(f.name); });
     return [s,n]; };
