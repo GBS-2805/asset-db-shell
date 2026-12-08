@@ -670,7 +670,7 @@ function renderRows(){
       '<div class="meta"><b></b><small></small>'+
         '<div class="prog" hidden><i></i></div></div>'+
       '<span class="psize">'+(p.by?fmtSize(p.by):"")+'</span>'+
-      '<span class="state '+st+'">'+(st==="pushed"?"in drive":st==="dled"?"on phone":st==="store"?"in store":"claimed")+'</span>';
+      '<span class="state '+st+'">'+(st==="pushed"?"in drive":st==="dled"?"on phone":st==="store"?"in store":st==="none"?"to claim":"claimed")+'</span>';
     el.querySelector(".meta b").textContent = p.n;
     el.querySelector(".meta small").textContent = bname(p.b)+(st==="pushed"?" \u00b7 "+new Date(PUSHED[p.s].at).toLocaleDateString(undefined,{month:"short",day:"numeric"}):"");
     const btn = document.createElement("button");
