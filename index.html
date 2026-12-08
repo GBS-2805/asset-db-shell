@@ -254,7 +254,7 @@ body.psheet #psheet{transform:translateY(0)}
     <div id="packsView" hidden>
       <div class="brandbar" id="brandbar" hidden></div>
       <div class="srow"><div class="swrap"><input id="q" type="search" placeholder="search packs or brands" autocomplete="off"><button id="qClear" type="button" hidden aria-label="clear search">&#215;</button></div><select id="sort" aria-label="sort packs"><option value="name">name a-z</option><option value="size">biggest first</option><option value="sizeasc">smallest first</option><option value="brand">brand a-z</option></select></div>
-      <div class="legend">ask fo <i>→</i> <b>waiting on fo</b> <i>→</i> <b>download</b> <i>→</i> <b>in drive</b></div>
+      <div class="legend">get <i>→</i> <b>pulling</b> <i>→</i> <b>download</b> <i>→</i> <b>in drive</b></div>
       <div id="list"></div>
     </div>
   </section>
@@ -287,19 +287,20 @@ body.psheet #psheet{transform:translateY(0)}
 const FIREBASE_CONFIG = {apiKey:"AIzaSyCQhsrU0K9AoahkZm0o7HZmlh51-tjQ2xE",authDomain:"asset-db-drive.firebaseapp.com",projectId:"asset-db-drive",storageBucket:"asset-db-drive.firebasestorage.app",messagingSenderId:"709006175441",appId:"1:709006175441:web:ab48ad6f7c773fc322e9f0"};
 const STORE_INDEX_URL = (typeof __STORE_INDEX_URL__ !== "undefined") ? __STORE_INDEX_URL__ : "https://raw.githubusercontent.com/GBS-2805/ds-assets/main/store-index.json";
 const DROPS_URL = "drops.json";
+const STATUS_URL = "https://raw.githubusercontent.com/GBS-2805/ds-assets/main/fetch-status.json";
+let STATUS={pending:{},fail:{}};
 let DROPS_LAST=0, DROPS_BUSY=false;
 const DRIVE_FOLDER = "asset library";
 const BRAND_NAMES = {zuli:"züli",designsyndrome:"design syndrome",sickagain:"sick again",illkarah:"ILLKARAH",lallemand:"lallemand",grapxly:"grapxly",artmoreink:"artmoreink",jmmd:"jammed.",dzngio:"GIO"};
 const bname = b => BRAND_NAMES[b] || b || "other";
-const CLAIM_EMAIL = "alfredglezespitia@fo.wajo.ai";
 function clUrl(p){ return p.cl && p.cl.indexOf("http")===0 ? p.cl : "https://gumroad.com/d/"+p.cl; }
 function srcOf(p){
+  if(STATUS.pending && STATUS.pending[p.s]) return {kind:"pending"};
   if(INDEX && INDEX[p.s]) return {kind:"copy", url:INDEX[p.s]};
   if(p.cl) return {kind:"site", url:clUrl(p)};
   return null;
 }
 async function openSite(p){
-  try{ await navigator.clipboard.writeText(CLAIM_EMAIL); }catch(e){}
   const w = window.open(clUrl(p), "_blank");
   if(!w) toast("the tab was blocked, allow pop-ups for this site");
   return !!w;
@@ -815,12 +816,23 @@ async function loadIndex(){
   try{
     const ctl = new AbortController(); const to = setTimeout(()=>ctl.abort(), 8000);
     INDEX = await (await fetch(STORE_INDEX_URL, {signal: ctl.signal})).json();
+    try{ const s2 = await (await fetch(STATUS_URL, {signal: ctl.signal})).json(); STATUS = {pending:(s2.pending||{}), fail:(s2.fail||{})}; }catch(e2){}
     clearTimeout(to);
   }
   catch(e){ INDEX = {}; toast("store index unreachable, push disabled for now"); }
   if(DB && DB.length){ renderRows(); updateBrandStats(); }
   resumeQueue(); resumeUpload();
 }
+async function refreshIndex(){
+  if(!STORE_INDEX_URL || STORE_INDEX_URL.indexOf("http")!==0) return;
+  try{
+    INDEX = await (await fetch(STORE_INDEX_URL)).json();
+    try{ const s2 = await (await fetch(STATUS_URL)).json(); STATUS = {pending:(s2.pending||{}), fail:(s2.fail||{})}; }catch(e2){}
+    if(DB && DB.length){ renderRows(); updateBrandStats(); }
+  }catch(e){}
+}
+setInterval(refreshIndex, 60000);
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) refreshIndex(); });
 
 /* ---- auth ---- */
 let fbReady=false;
@@ -1262,17 +1274,19 @@ function renderRows(){
         pct = Math.round((QPROG[p.s]||0)*100);
       el.querySelector(".meta small").textContent = bname(p.b)+(p.by?" \u00b7 "+fmtSize(p.by):"");
       if(inQ2){ btn.disabled=true; btn.className="pq progress"; btn.innerHTML='<i style="width:'+pct+'%"></i><b>'+(pct?("pulling \u00b7 "+pct+"%"):"pulling")+'</b>'; return; }
-      btn.disabled = st2==="pushed" || st2==="dled" || !!(src2 && src2.kind==="site");
+      btn.disabled = st2==="pushed" || st2==="dled" || (src2 && src2.kind==="pending");
       if(st2==="pushed"){ btn.className="pq olive"; btn.textContent="in drive \u2713"; }
       else if(st2==="dled"){ btn.className="pq oliveline"; btn.textContent="on phone \u2713"; }
       else if(src2 && src2.kind==="copy"){ btn.className="pq fill"; btn.textContent="download"; }
-      else if(src2 && src2.kind==="site"){ btn.className="pq ghost"; btn.textContent="waiting on fo"; }
-      else if(st2==="none"){ btn.className="pq outline"; btn.textContent="ask fo"; }
-      else { btn.className="pq ghost"; btn.textContent="waiting on fo"; btn.disabled=true; }
+      else if(src2 && src2.kind==="pending"){ btn.className="pq ghost"; btn.textContent="pulling"; }
+      else if(src2 && src2.kind==="site"){ btn.className="pq ghost"; btn.textContent="open"; btn.disabled=false; }
+      else if(st2==="none"){ btn.className="pq outline"; btn.textContent="get"; }
+      else { btn.className="pq ghost"; btn.textContent="pulling"; btn.disabled=true; }
     };
     btn.addEventListener("click", ()=>{
       const s2 = srcOf(p);
-      if(!s2){ askFo(p); return; }
+      if(!s2){ openStorePage(p); return; }
+      if(s2.kind==="pending"){ return; }
       if(enqueue(p)) paint();
     });
     paint();
@@ -1286,15 +1300,6 @@ function renderRows(){
   });
 }
 function openStorePage(p){ window.open("https://gumroad.com/l/"+p.s, "_blank"); }
-function askFoUrl(p){
-  const body = "ask fo to pull pack " + p.s + ": " + p.n + " (" + bname(p.b) + (p.by ? ", " + fmtSize(p.by) : "") + ")";
-  return "sms:+16287895219?body=" + encodeURIComponent(body);
-}
-function askFo(p){
-  const a = document.createElement("a");
-  a.href = askFoUrl(p); a.rel = "noopener";
-  document.body.appendChild(a); a.click(); a.remove();
-}
 let PSPACK=null;
 let PSHIST=false;
 window.addEventListener("popstate", ()=>{ if(PSHIST){ PSHIST=false; document.body.classList.remove("psheet"); PSPACK=null; } else if(document.body.classList.contains("sheet")){ document.body.classList.remove("sheet"); } });
@@ -1347,18 +1352,17 @@ function openPack(p){
     }, false, true);
   } else if(src && src.kind==="site"){
     mkPhone(p);
-    mk("ask fo to pull it", () => askFo(p), false, true);
     mk("save to phone", () => openSite(p), false, true);
-    $("#psHint").textContent = "claimed: the queue opens the product page for you (the claim email is copied), you confirm the download, then the queue bar pushes the zip. or push from phone here any time.";
+    $("#psHint").textContent = "claimed: open the pack page, save the files, then push from phone here. small packs also land in the store and stream on their own.";
     $("#psHint").hidden = false;
   } else if(st==="none"){
-    mk("ask fo", () => askFo(p));
-    $("#psHint").textContent = "not claimed yet. the text asks fo to claim it free and pull it in; or claim it yourself on the product page.";
+    mk("get it", () => openStorePage(p));
+    $("#psHint").textContent = "not claimed yet: open the product page, claim it free, and the pull happens on its own.";
     $("#psHint").hidden = false;
   } else {
     mkPhone(p);
-    mk("ask fo", () => askFo(p), false, true);
-    $("#psHint").textContent = "claimed but no claim link and no store copy yet. push from phone if you already have the zip, or the text asks fo to pull the pack into the store.";
+    mk("open", () => openStorePage(p), false, true);
+    $("#psHint").textContent = "claimed: it pulls into the store on its own. push from phone here if you already have the zip.";
     $("#psHint").hidden = false;
   }
   mk("open the product page", () => openStorePage(p), false, true);
