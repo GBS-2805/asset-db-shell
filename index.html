@@ -468,8 +468,13 @@ function loadDb(text){
 async function loadIndex(){
   if(INDEX!==null) return;
   if(!STORE_INDEX_URL || STORE_INDEX_URL.indexOf("http")!==0){ INDEX={}; return; }
-  try{ INDEX = await (await fetch(STORE_INDEX_URL)).json(); }
+  try{
+    const ctl = new AbortController(); const to = setTimeout(()=>ctl.abort(), 8000);
+    INDEX = await (await fetch(STORE_INDEX_URL, {signal: ctl.signal})).json();
+    clearTimeout(to);
+  }
   catch(e){ INDEX = {}; toast("store index unreachable, push disabled for now"); }
+  if(DB && DB.length){ renderRows(); updateBrandStats(); }
 }
 
 /* ---- auth ---- */
@@ -491,6 +496,7 @@ function clearAuth(){
   $("#authChip").classList.remove("on");
 }
 $("#connectBtn").addEventListener("click", connect);
+$("#authChip").addEventListener("click", () => { if(!$("#authChip").classList.contains("on")) connect(); });
 async function connect(){
   if(!initFb()) return;
   const prov = new firebase.auth.GoogleAuthProvider();
@@ -533,8 +539,14 @@ async function ensureFolder(name, parent){
 async function pushPack(p, onProg){
   const src = (INDEX||{})[p.s];
   if(!src) throw new Error("no store copy yet");
-  if(!TOKEN){ await connect(); if(!TOKEN) throw new Error("not connected"); }
-  if(TOKEN_EXP && Date.now()+120000>TOKEN_EXP){ clearAuth(); toast("drive session expired, connect again"); throw new Error("drive session expired, connect again"); }
+  const staleTok = !TOKEN || (TOKEN_EXP && Date.now()+60000>TOKEN_EXP);
+  if(staleTok){
+    if(navigator.userActivation && navigator.userActivation.isActive){
+      await connect(); if(!TOKEN) throw new Error("not connected");
+    } else {
+      clearAuth(); toast("drive session expired, tap a pack to reconnect"); throw new Error("drive session expired, connect again");
+    }
+  }
   const rootId = await ensureFolder(DRIVE_FOLDER, null);
   const folderId = await ensureFolder(p.b||"other", rootId);
   const head = await fetch(src, {method:"HEAD"});
@@ -828,6 +840,13 @@ $("#autoPush").addEventListener("change", e=>{ SET.autoPush=e.target.checked; sa
 applySettingsUi();
 
 (async ()=>{
+  try{
+    const saved = await idbGet("db");
+    if(saved && typeof saved === "string"){
+      loadDb(saved);
+      toast("restored your database"+dbStamp(saved));
+    }
+  }catch(e){}
   if(initFb()){
     try{
       const rr = await firebase.auth().getRedirectResult();
@@ -845,14 +864,7 @@ applySettingsUi();
       }
     });
   }
-  await loadIndex();
-  try{
-    const saved = await idbGet("db");
-    if(saved && typeof saved === "string"){
-      loadDb(saved);
-      toast("restored your database"+dbStamp(saved));
-    }
-  }catch(e){}
+  loadIndex();
 })();
 </script>
 </body>
