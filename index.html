@@ -370,8 +370,35 @@ function brandGroups(){
   });
 }
 function fmtSize(by){ if(!by) return "\u2014"; return by>=1e9 ? (by/1e9).toFixed(1)+" gb" : Math.round(by/1e6)+" mb"; }
+function idbOpen(){
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("adb", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbSet(k, v){
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const tx = db.transaction("kv", "readwrite");
+    tx.objectStore("kv").put(v, k);
+    tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error);
+  });
+}
+async function idbGet(k){
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const rq = db.transaction("kv").objectStore("kv").get(k);
+    rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+  });
+}
+function dbStamp(text){
+  const m = text.match(/updated\s+([A-Z][a-z]+\s+\d{1,2},\s+\d{4})/);
+  return m ? " ("+m[1]+")" : "";
+}
 function loadDb(text){
   const {packs, covers} = parseDb(text);
+  idbSet("db", text).catch(()=>{});
   DB = packs; COVERS = covers;
   $("#emptyCard").hidden = true; $("#loaded").hidden = false;
   buildBrands(); buildFilters(); refreshSummary(); updateBrandStats();
@@ -675,7 +702,16 @@ $("#autoPush").addEventListener("change", e=>{ SET.autoPush=e.target.checked; sa
   if(SET.autoPush){ sweep(); toast("auto-push on"); } });
 applySettingsUi();
 
-(async ()=>{ await loadIndex(); if(DB) renderRows(); })();
+(async ()=>{
+  await loadIndex();
+  try{
+    const saved = await idbGet("db");
+    if(saved && typeof saved === "string"){
+      loadDb(saved);
+      toast("restored your database"+dbStamp(saved));
+    }
+  }catch(e){}
+})();
 </script>
 </body>
 </html>
