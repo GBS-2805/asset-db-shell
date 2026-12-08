@@ -122,7 +122,7 @@ button{font:inherit; font-weight:600; letter-spacing:-.01em; border:0; cursor:po
 .brandbar b{font-weight:600}
 .brandbar button{font:inherit; font-size:12px; font-weight:600; border:0; background:none;
   color:var(--peri); padding:0}
-.prow{display:flex; align-items:center; gap:12px; padding:10px 2px; border-bottom:1px solid var(--line)}
+.prow{display:flex; align-items:center; gap:12px; padding:10px 2px; border-bottom:1px solid var(--line); content-visibility:auto; contain-intrinsic-size:auto 90px}
 .prow .thumb{width:46px; height:46px; border-radius:12px; object-fit:cover; flex:none;
   background:var(--ink2); border:1px solid var(--line)}
 .prow .meta{flex:1; min-width:0}
@@ -323,8 +323,20 @@ function enqueue(p){
   const src = srcOf(p);
   if(!src) return false;
   if(src.kind==="site") return false;
-  QSET[p.s]=1; QUEUE.push(p); updateQueueUi(); pump();
+  QSET[p.s]=1; QUEUE.push(p); saveQueue(); updateQueueUi(); pump();
   return true;
+}
+function saveQueue(){ try{ localStorage.setItem("adbpush.queue", JSON.stringify(QUEUE.map(p=>p.s).concat(CUR?[CUR.s]:[]))); }catch(e){} }
+function resumeQueue(saved){
+  if(!DB) return;
+  let ids = Array.isArray(saved) ? saved : null;
+  if(ids===null){ try{ ids=JSON.parse(localStorage.getItem("adbpush.queue")||"[]"); }catch(e){ ids=[]; } }
+  if(!Array.isArray(ids) || !ids.length) return;
+  if(!TOKEN || (TOKEN_EXP && Date.now()+60000>TOKEN_EXP)) return;
+  let added=0;
+  ids.forEach(id=>{ const p=DB.find(x=>x.s===id); if(p && enqueue(p)) added++; });
+  saveQueue();
+  if(added) toast("resumed "+added+" queued push"+(added===1?"":"es"));
 }
 function enqueueBrand(b){ let n=0; DB.filter(p=>(p.b||"other")===b).forEach(p=>{ if(enqueue(p)) n++; }); return n; }
 function sweep(){
@@ -364,7 +376,7 @@ async function pump(){
   if(RUNNING || PAUSED) return;
   RUNNING = true;
   while(QUEUE.length && !PAUSED){
-    CUR = QUEUE.shift(); delete QSET[CUR.s]; CURPROG=0; updateQueueUi();
+    CUR = QUEUE.shift(); delete QSET[CUR.s]; CURPROG=0; saveQueue(); updateQueueUi();
     const row = ROWS[CUR.s];
     const qsrc = srcOf(CUR);
     if(qsrc && qsrc.kind==="site"){
@@ -385,7 +397,7 @@ async function pump(){
       }
     }
     if(!done) toast("failed: "+CUR.n+" ("+((lastErr&&lastErr.message)||"error")+"), moving on");
-    CUR=null; CURPROG=0;
+    CUR=null; CURPROG=0; saveQueue();
     updateQueueUi(); refreshSummary(); updateBrandStats(); if(row) row.refresh();
   }
   RUNNING = false;
@@ -511,7 +523,7 @@ async function connect(){
       toast(r.status===403 ? "drive connected but file access refused: "+why : "drive check failed ("+r.status+(why?": "+why:"")+")");
     }).catch(()=>{});
     refreshSummary(); updateBrandStats();
-    sweep(); pump();
+    resumeQueue(); sweep(); pump();
   }catch(err){
     if(err && err.code==="auth/popup-blocked"){
       try{ await firebase.auth().signInWithRedirect(prov); }catch(e2){ toast("sign-in failed: "+e2.code); }
@@ -631,6 +643,7 @@ function showTab(t){
   $("#brandsView").hidden = t!=="brands";
   $("#packsView").hidden = t!=="packs";
   if(t==="packs") renderRows();
+  saveUi();
 }
 $("#tabBrands").addEventListener("click", ()=>showTab("brands"));
 $("#tabPacks").addEventListener("click", ()=>showTab("packs"));
@@ -717,11 +730,22 @@ function updateBrandStats(){
 /* ---- packs view ---- */
 const ROWS = {};
 function buildFilters(){}
-$("#q").addEventListener("input", e=>{ SEARCH=e.target.value.trim(); $("#qClear").hidden=!SEARCH; renderRows(); });
+let QTO=null;
+$("#q").addEventListener("input", e=>{ SEARCH=e.target.value.trim(); $("#qClear").hidden=!SEARCH; clearTimeout(QTO); QTO=setTimeout(renderRows,160); });
 $("#qClear").addEventListener("click", ()=>{ SEARCH=""; $("#q").value=""; $("#qClear").hidden=true; renderRows(); });
 $("#sort").addEventListener("change", e=>{ SORTK=e.target.value; renderRows(); });
+function saveUi(){ if(!DB) return; try{ localStorage.setItem("adbpush.ui", JSON.stringify({f:FILTER,b:BRAND_FILTER,q:SEARCH,s:SORTK,t:FILTER_TAB})); }catch(e){} }
+function restoreUi(u){
+  if(!u) return;
+  if(u.f) FILTER=u.f;
+  if("b" in u) BRAND_FILTER=u.b||null;
+  if(typeof u.q==="string"){ SEARCH=u.q; $("#q").value=u.q; $("#qClear").hidden=!u.q; }
+  if(u.s){ SORTK=u.s; const el=$("#sort"); if(el) el.value=u.s; }
+  if(u.t) showTab(u.t);
+}
 function renderRows(){
   if(!DB) return;
+  saveUi();
   const list = $("#list"); list.innerHTML="";
   for(const k in ROWS) delete ROWS[k];
   const bar = $("#brandbar");
@@ -794,7 +818,9 @@ function askFo(p){
   document.body.appendChild(a); a.click(); a.remove();
 }
 let PSPACK=null;
-function closePack(){ document.body.classList.remove("psheet"); PSPACK=null; }
+let PSHIST=false;
+window.addEventListener("popstate", ()=>{ if(PSHIST){ PSHIST=false; document.body.classList.remove("psheet"); PSPACK=null; } else if(document.body.classList.contains("sheet")){ document.body.classList.remove("sheet"); } });
+function closePack(){ if(PSHIST){ PSHIST=false; history.back(); return; } document.body.classList.remove("psheet"); PSPACK=null; }
 function openPack(p){
   PSPACK = p;
   $("#psCover").src = COVERS[p.s] || "";
@@ -837,6 +863,7 @@ function openPack(p){
   }
   mk("open the product page", () => openStorePage(p), false, true);
   document.body.classList.add("psheet");
+  PSHIST=true; try{ history.pushState({adb:1},""); }catch(e){}
 }
 $("#psDone").addEventListener("click", closePack);
 
@@ -844,7 +871,7 @@ function refreshSummary(){}
 
 /* ---- settings ---- */
 $("#settingsBtn").addEventListener("click", ()=>document.body.classList.add("sheet"));
-$("#backdrop").addEventListener("click", ()=>document.body.classList.remove("sheet","psheet"));
+$("#backdrop").addEventListener("click", ()=>{ if(document.body.classList.contains("psheet")) closePack(); document.body.classList.remove("sheet"); });
 $("#shDone").addEventListener("click", ()=>document.body.classList.remove("sheet"));
 function applySettingsUi(){
   $("#folderLbl").textContent="drive folder"; $("#folderVal").innerHTML="asset library / <b>&lt;brand&gt;</b> /";
@@ -858,6 +885,9 @@ $("#autoPush").addEventListener("change", e=>{ SET.autoPush=e.target.checked; sa
 applySettingsUi();
 
 (async ()=>{
+  let savedUi=null, savedQ=null;
+  try{ savedUi=JSON.parse(localStorage.getItem("adbpush.ui")||"null"); }catch(e){}
+  try{ savedQ=JSON.parse(localStorage.getItem("adbpush.queue")||"null"); }catch(e){}
   try{
     const saved = await idbGet("db");
     if(saved && typeof saved === "string"){
@@ -865,6 +895,7 @@ applySettingsUi();
       toast("restored your database"+dbStamp(saved));
     }
   }catch(e){}
+  restoreUi(savedUi); resumeQueue(savedQ);
   if(initFb()){
     try{
       const rr = await firebase.auth().getRedirectResult();
