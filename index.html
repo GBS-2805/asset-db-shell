@@ -505,7 +505,7 @@ function toast(msg, ms=2600){ const t=$("#toast"); t.textContent=msg; t.classLis
 
 /* ---- queue ---- */
 let QUEUE=[], QSET={}, PAUSED=false, RUNNING=false, CUR=null, CURPROG=0, SITE_WAIT=null;
-let DRIVE_LAST=null;
+let DRIVE_LAST=null; const JP_N={};
 const QPROG={};
 function packState(p){
   if(PUSHED[p.s]) return "pushed";
@@ -894,7 +894,10 @@ async function verifyDrive(force){
       const rec=PUSHED[sid];
       if(!rec) return false;
       if((CUR && CUR.s===sid) || QSET[sid]){ DRIVE_LAST.kept.push((rec.n||sid)+": queued"); return false; }
-      if(rec.at && Date.now()-rec.at<90000){ DRIVE_LAST.kept.push((rec.n||sid)+": just pushed"); return false; }
+      if(rec.at && Date.now()-rec.at<90000){
+        JP_N[sid]=(JP_N[sid]||0)+1;
+        if(JP_N[sid]<3){ DRIVE_LAST.kept.push((rec.n||sid)+": just pushed"); return false; }
+      } else JP_N[sid]=0;
       if(!present.has(rec.id) && !(rec.n && names.has(rec.n))){ delete PUSHED[sid]; cleared++; return false; }
       if(!(rec.filed && rec.filed.length)){ DRIVE_LAST.kept.push((rec.n||sid)+": on drive"); return false; }
       return true;
