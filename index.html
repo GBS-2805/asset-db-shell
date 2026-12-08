@@ -331,6 +331,11 @@ function enqueue(p){
   return true;
 }
 function saveQueue(){ try{ localStorage.setItem("adbpush.queue", JSON.stringify(QUEUE.map(p=>p.s).concat(CUR?[CUR.s]:[]))); }catch(e){} }
+function resumeUpload(){
+  if(!DB || !RESUME || !RESUME.s || !RESUME.url || PUSHED[RESUME.s]) return;
+  const rp = DB.find(x=>x.s===RESUME.s);
+  if(rp && TOKEN && !(TOKEN_EXP && Date.now()+60000>TOKEN_EXP)) enqueue(rp);
+}
 function resumeQueue(saved){
   if(!DB) return;
   let ids = Array.isArray(saved) ? saved : null;
@@ -490,7 +495,7 @@ async function loadIndex(){
   }
   catch(e){ INDEX = {}; toast("store index unreachable, push disabled for now"); }
   if(DB && DB.length){ renderRows(); updateBrandStats(); }
-  resumeQueue();
+  resumeQueue(); resumeUpload();
 }
 
 /* ---- auth ---- */
@@ -1032,11 +1037,7 @@ applySettingsUi();
       }
     });
   }
-  resumeQueue(savedQ);
-  if(RESUME && RESUME.s && RESUME.url && !PUSHED[RESUME.s]){
-    const rp = DB.find(x=>x.s===RESUME.s);
-    if(rp && TOKEN && !(TOKEN_EXP && Date.now()+60000>TOKEN_EXP)) enqueue(rp);
-  }
+  resumeQueue(savedQ); resumeUpload();
   if(TOKEN) verifyDrive();
   loadIndex();
 })();
