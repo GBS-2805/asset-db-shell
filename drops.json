@@ -1,13 +1,13 @@
 {
-  "updated": "2026-12-08T18:25:00Z",
+  "updated": "2026-12-08T18:27:00Z",
   "drops": [
     {
       "id": "test-1",
-      "s": "tstbrandfix01",
+      "s": "brandfixtest",
       "b": "züli",
       "n": "Brand Merge Test Pack",
-      "claim": "https://gumroad.com/l/brandfix-test",
-      "ts": "2026-12-08T18:25:00Z"
+      "cl": "https://gumroad.com/l/brandfixtest",
+      "ts": "2026-12-08T18:27:00Z"
     }
   ]
 }
