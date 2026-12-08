@@ -301,9 +301,127 @@ try{ SET = Object.assign(SET, JSON.parse(localStorage.getItem("adbpush.settings"
 SET.dest="drive";
 const savePushed = () => localStorage.setItem("adbpush.pushed", JSON.stringify(PUSHED));
 let RESUME=null; try{ RESUME=JSON.parse(localStorage.getItem("adbpush.upload")||"null"); }catch(e){}
-const saveUpload = (s,url,offset,total,n,src)=>{ RESUME={s,url,offset,total,n,src};
+const saveUpload = (s,url,offset,total,n,src,extra)=>{ RESUME=Object.assign({s,url,offset,total,n,src}, extra||{});
   try{ localStorage.setItem("adbpush.upload", JSON.stringify(RESUME)); }catch(e){} };
 const clearUpload = ()=>{ RESUME=null; try{ localStorage.removeItem("adbpush.upload"); }catch(e){} };
+const CHUNK = 8*1024*1024;
+const MIMES = {"png":"image/png","jpg":"image/jpeg","jpeg":"image/jpeg","gif":"image/gif","webp":"image/webp","svg":"image/svg+xml","bmp":"image/bmp","tif":"image/tiff","tiff":"image/tiff","ico":"image/x-icon","pdf":"application/pdf","psd":"image/vnd.adobe.photoshop","ai":"application/postscript","eps":"application/postscript","ttf":"font/ttf","otf":"font/otf","woff":"font/woff","woff2":"font/woff2","mp4":"video/mp4","mov":"video/quicktime","mp3":"audio/mpeg","wav":"audio/wav","txt":"text/plain","csv":"text/csv","json":"application/json","html":"text/html","css":"text/css","js":"text/javascript"};
+function guessMime(name){ const m=/\.([a-z0-9]+)$/i.exec(name); return m ? (MIMES[m[1].toLowerCase()]||"application/octet-stream") : "application/octet-stream"; }
+async function zipPlan(src){
+  const head = await fetch(src, {method:"HEAD"});
+  const len = parseInt(head.headers.get("content-length")||"0",10);
+  if(!len) return null;
+  const tailN = Math.min(65557, len);
+  const tailRes = await fetch(src, {headers:{Range:"bytes="+(len-tailN)+"-"+(len-1)}});
+  if(!tailRes.ok && tailRes.status!==206) throw new Error("zip tail unreachable ("+tailRes.status+")");
+  const tail = new Uint8Array(await tailRes.arrayBuffer());
+  let e = -1;
+  for(let i=tail.length-22; i>=0; i--){ if(tail[i]===0x50&&tail[i+1]===0x4b&&tail[i+2]===0x05&&tail[i+3]===0x06){ e=i; break; } }
+  if(e<0) return null;
+  const totalEnt = tail[e+10] | tail[e+11]<<8;
+  const cdOff = (tail[e+16] | tail[e+17]<<8 | tail[e+18]<<16 | tail[e+19]<<24)>>>0;
+  if(totalEnt===0xFFFF || cdOff===0xFFFFFFFF || cdOff+22>len) return null;
+  const cdRes = await fetch(src, {headers:{Range:"bytes="+cdOff+"-"+(len-1)}});
+  if(!cdRes.ok && cdRes.status!==206) throw new Error("zip directory unreachable ("+cdRes.status+")");
+  const cd = new Uint8Array(await cdRes.arrayBuffer());
+  const entries=[]; let q=0;
+  while(q+4<=cd.length && cd[q]===0x50 && cd[q+1]===0x4b && cd[q+2]===0x01 && cd[q+3]===0x02){
+    const flags = cd[q+8] | cd[q+9]<<8;
+    const method = cd[q+10] | cd[q+11]<<8;
+    const csize = (cd[q+20] | cd[q+21]<<8 | cd[q+22]<<16 | cd[q+23]<<24)>>>0;
+    const usize = (cd[q+24] | cd[q+25]<<8 | cd[q+26]<<16 | cd[q+27]<<24)>>>0;
+    const nlen = cd[q+28] | cd[q+29]<<8, elen = cd[q+30] | cd[q+31]<<8, clen = cd[q+32] | cd[q+33]<<8;
+    const lho = (cd[q+42] | cd[q+43]<<8 | cd[q+44]<<16 | cd[q+45]<<24)>>>0;
+    const name = new TextDecoder().decode(cd.subarray(q+46, q+46+nlen)).replace(/\\/g,"/");
+    q += 46+nlen+elen+clen;
+    if(!nlen || name.endsWith("/") || name.startsWith("__MACOSX/") || name.endsWith("/.DS_Store") || name===".DS_Store") continue;
+    if(flags & 1) return null;
+    if(method!==0 && method!==8) return null;
+    if(!usize) continue;
+    entries.push({name, method, csize, usize, localOff:lho});
+  }
+  return entries.length ? entries : null;
+}
+async function uploadStream(url, reader, total, skip, onProg, save){
+  let offset=0, pending=new Uint8Array(0);
+  if(skip>0){
+    let s=skip;
+    while(s>0){
+      const {done, value} = await reader.read();
+      if(done && (!value || !value.length)) throw new Error("entry stream ended during resume");
+      if(value && value.length){
+        if(value.length<=s){ s-=value.length; }
+        else { pending = value.subarray(s); s=0; }
+      }
+    }
+  }
+  while(true){
+    const {done, value} = await reader.read();
+    if(value && value.length){
+      const merged = new Uint8Array(pending.length+value.length);
+      merged.set(pending); merged.set(value, pending.length); pending=merged;
+    }
+    if(pending.length>=CHUNK || (done && pending.length>0)){
+      const last=done;
+      const slice = (!last && pending.length>CHUNK) ? pending.subarray(0,CHUNK) : pending;
+      const range = "bytes "+offset+"-"+(offset+slice.length-1)+"/"+total;
+      const up = await fetch(url, {method:"PUT", headers:{"Content-Range":range}, body:slice});
+      if(up.status===200 || up.status===201){ return await up.json(); }
+      if(up.status!==308) throw new Error("upload stalled ("+up.status+")");
+      offset += slice.length; pending = pending.subarray(slice.length);
+      save(offset, url, total);
+      onProg && onProg(offset);
+    }
+    if(done) break;
+  }
+  throw new Error("upload ended without a confirmation");
+}
+async function pushUnzipped(p, src, plan, onProg){
+  const rootId = await ensureFolder(DRIVE_FOLDER, null);
+  const brandId = await ensureFolder(p.b||"other", rootId);
+  const folderId = await ensureFolder(p.n, brandId);
+  const totalBytes = plan.reduce((a,e)=>a+e.usize,0);
+  let startI = 0, curE = -1, curUrl = null, curOff = 0;
+  if(RESUME && RESUME.s===p.s && RESUME.mode==='uz'){
+    startI = RESUME.next||0;
+    if(RESUME.url){ curE = RESUME.e||startI; curUrl = RESUME.url; curOff = RESUME.off||0; }
+  }
+  const ids = []; let done = 0;
+  for(let i=0;i<plan.length;i++){
+    const e = plan[i];
+    if(i<startI){ done += e.usize; continue; }
+    const lhRes = await fetch(src, {headers:{Range:"bytes="+e.localOff+"-"+(e.localOff+29)}});
+    if(!lhRes.ok && lhRes.status!==206) throw new Error("zip header unreachable ("+lhRes.status+")");
+    const lh = new Uint8Array(await lhRes.arrayBuffer());
+    if(lh.length<30) throw new Error("zip header short read");
+    const nlen = lh[26] | lh[27]<<8, elen = lh[28] | lh[29]<<8;
+    const dataStart = e.localOff + 30 + nlen + elen;
+    let url, off = 0, total = e.usize;
+    if(i===curE && curUrl){ url = curUrl; off = curOff; }
+    else {
+      const res = await api("upload/drive/v3/files?uploadType=resumable&fields=id,name",
+        {method:"POST", headers:{"Content-Type":"application/json"},
+         body: JSON.stringify({name: e.name, mimeType: guessMime(e.name), parents:[folderId]})});
+      url = res.headers.get("location") || res.headers.get("x-goog-upload-url");
+      const upid = res.headers.get("x-guploader-uploadid");
+      if(!url && upid) url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id="+upid;
+      if(!url) throw new Error("drive did not start the upload (status "+res.status+")");
+    }
+    const dRes = await fetch(src, {headers:{Range:"bytes="+dataStart+"-"+(dataStart+e.csize-1)}});
+    if(!dRes.ok && dRes.status!==206) throw new Error("zip data unreachable ("+dRes.status+")");
+    let stream = dRes.body;
+    if(e.method===8) stream = stream.pipeThrough(new DecompressionStream("deflate-raw"));
+    const save = (o,u,t)=>{ saveUpload(p.s, u, o, t, e.name, src, {mode:'uz', e:i, next:i}); };
+    const prog = (o)=>{ onProg && onProg(Math.min(.99, (done+o)/totalBytes)); };
+    const fid = await uploadStream(url, stream.getReader(), total, off, prog, save);
+    ids.push(fid.id);
+    done += e.usize;
+    saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1});
+    onProg && onProg(Math.min(.99, done/totalBytes));
+  }
+  clearUpload();
+  return {id: folderId, ids: ids};
+}
 const saveDled = () => localStorage.setItem("adbpush.downloaded", JSON.stringify(DLED));
 const saveSet = () => localStorage.setItem("adbpush.settings", JSON.stringify(SET));
 
@@ -332,7 +450,8 @@ function enqueue(p){
 }
 function saveQueue(){ try{ localStorage.setItem("adbpush.queue", JSON.stringify(QUEUE.map(p=>p.s).concat(CUR?[CUR.s]:[]))); }catch(e){} }
 function resumeUpload(){
-  if(!DB || !RESUME || !RESUME.s || !RESUME.url || PUSHED[RESUME.s]) return;
+  if(!DB || !RESUME || !RESUME.s || PUSHED[RESUME.s]) return;
+  if(RESUME.mode!=='uz' && !RESUME.url) return;
   if(QSET[RESUME.s] || (CUR && CUR.s===RESUME.s)) return;
   const rp = DB.find(x=>x.s===RESUME.s);
   if(!rp || !TOKEN || (TOKEN_EXP && Date.now()+60000>TOKEN_EXP)) return;
@@ -398,7 +517,7 @@ async function pump(){
     for(let att=0; att<3 && !PAUSED; att++){
       try{
         const r = await pushPack(CUR, v=>{ CURPROG=v; updateQueueUi(); if(row) row.setProg(v); });
-        PUSHED[CUR.s]={id:r.id, n:CUR.n, at:Date.now()}; savePushed();
+        PUSHED[CUR.s]={id:r.id, ids:r.ids, n:CUR.n, at:Date.now()}; savePushed();
         toast("pushed to drive: "+CUR.n);
         done=true; break;
       }catch(err){
@@ -584,7 +703,7 @@ async function verifyDrive(force){
   if(TOKEN_EXP && Date.now()+60000>TOKEN_EXP) return;
   DRIVE_CHECKED = true;
   const norm = j => { const s=new Set(), n=new Set();
-    (j.files||[]).forEach(f=>{ if(f.mimeType==="application/vnd.google-apps.folder") return; s.add(f.id); n.add(f.name); });
+    (j.files||[]).forEach(f=>{ if(f.mimeType==="application/vnd.google-apps.folder"){ s.add(f.id); return; } s.add(f.id); n.add(f.name); });
     return [s,n]; };
   try{
     const qr = await api("drive/v3/files?q="+encodeURIComponent("name='asset library' and mimeType='application/vnd.google-apps.folder' and trashed=false")+"&fields=files(id)&pageSize=5");
@@ -632,7 +751,7 @@ async function verifyDrive(force){
   }catch(e){}
 }
 async function pushPack(p, onProg){
-  const resume = (RESUME && RESUME.s===p.s && RESUME.url && RESUME.total) ? RESUME : null;
+  const resume = (RESUME && RESUME.s===p.s) ? RESUME : null;
   const src = (INDEX||{})[p.s] || (resume && resume.src) || null;
   if(!src) throw new Error("no store copy yet");
   const staleTok = !TOKEN || (TOKEN_EXP && Date.now()+60000>TOKEN_EXP);
@@ -643,19 +762,29 @@ async function pushPack(p, onProg){
       clearAuth(); toast("drive session expired, tap a pack to reconnect"); throw new Error("drive session expired, connect again");
     }
   }
+  if(resume && resume.mode==='uz'){
+    const plan = await zipPlan(src);
+    if(!plan) throw new Error("zip no longer readable for the resumed unpack");
+    return await pushUnzipped(p, src, plan, onProg);
+  }
+  if(!resume){
+    const plan = await zipPlan(src);
+    if(plan) return await pushUnzipped(p, src, plan, onProg);
+  }
+  const zres = (resume && resume.url && resume.total) ? resume : null;
   let url = null, offset = 0, total = 0;
-  if(resume){
+  if(zres){
     const head = await fetch(src, {method:"HEAD"});
     const hsize = parseInt(head.headers.get("content-length")||"0",10);
-    if(hsize && hsize===resume.total){
+    if(hsize && hsize===zres.total){
       total = hsize;
       try{
-        const pr = await fetch(resume.url, {method:"PUT", headers:{"Content-Range":"bytes */"+total}});
+        const pr = await fetch(zres.url, {method:"PUT", headers:{"Content-Range":"bytes */"+total}});
         if(pr.status===308){
           const m = (pr.headers.get("range")||"").match(/bytes=0-(\d+)/);
-          offset = m ? parseInt(m[1],10)+1 : (resume.offset||0);
+          offset = m ? parseInt(m[1],10)+1 : (zres.offset||0);
           if(offset<=total){
-            url = resume.url;
+            url = zres.url;
             if(offset) toast("resuming "+p.n+" at "+Math.round(offset/total*100)+"%");
           }
         } else if(pr.status===200 || pr.status===201){
@@ -686,7 +815,6 @@ async function pushPack(p, onProg){
   const resp = await fetch(src);
   if(!resp.ok) throw new Error("store copy unreachable ("+resp.status+")");
   const reader = resp.body.getReader();
-  const CHUNK = 8*1024*1024;
   let pending = new Uint8Array(0);
   if(offset > 0){
     let skip = offset;
