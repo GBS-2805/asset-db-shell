@@ -293,7 +293,7 @@ async function openSite(p){
   return !!w;
 }
 const $ = s => document.querySelector(s);
-let DB=null, COVERS={}, TOKEN=null, TOKEN_USER=null, INDEX=null, FILTER="all", BRAND_FILTER=null, SEARCH="", SORTK="name";
+let DB=null, COVERS={}, TOKEN=null, TOKEN_USER=null, TOKEN_EXP=0, INDEX=null, FILTER="all", BRAND_FILTER=null, SEARCH="", SORTK="name";
 let PUSHED = {}, DLED = {}, SET = {dest:"drive", autoFetch:false, autoPush:false, brandAuto:{}};
 try{ PUSHED = JSON.parse(localStorage.getItem("adbpush.pushed")||"{}"); }catch(e){ PUSHED={}; }
 try{ DLED = JSON.parse(localStorage.getItem("adbpush.downloaded")||"{}"); }catch(e){ DLED={}; }
@@ -481,12 +481,12 @@ function initFb(){
   catch(e){ toast("shell config broken"); return false; }
 }
 function setAuth(tok, email, exp){
-  TOKEN = tok; TOKEN_USER = email;
+  TOKEN = tok; TOKEN_USER = email; TOKEN_EXP = exp || Date.now()+55*60*1000;
   try{ localStorage.setItem("adbpush.auth", JSON.stringify({t:tok, u:email, exp: exp || Date.now()+55*60*1000})); }catch(e){}
   $("#authChip").textContent = email; $("#authChip").hidden = false; $("#authChip").classList.add("on");
 }
 function clearAuth(){
-  TOKEN = null; TOKEN_USER = null;
+  TOKEN = null; TOKEN_USER = null; TOKEN_EXP = 0;
   try{ localStorage.removeItem("adbpush.auth"); }catch(e){}
   $("#authChip").classList.remove("on");
 }
@@ -526,12 +526,15 @@ async function ensureFolder(name, parent){
   if(j.files && j.files.length) return j.files[0].id;
   const cr = await api("drive/v3/files?fields=id", {method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify({name, mimeType:"application/vnd.google-apps.folder", parents: parent?[parent]:undefined})});
-  return (await cr.json()).id;
+  const nid = (await cr.json()).id;
+  if(!nid) throw new Error("could not create the "+name+" folder (status "+cr.status+")");
+  return nid;
 }
 async function pushPack(p, onProg){
   const src = (INDEX||{})[p.s];
   if(!src) throw new Error("no store copy yet");
   if(!TOKEN){ await connect(); if(!TOKEN) throw new Error("not connected"); }
+  if(TOKEN_EXP && Date.now()+120000>TOKEN_EXP){ clearAuth(); toast("drive session expired, connect again"); throw new Error("drive session expired, connect again"); }
   const rootId = await ensureFolder(DRIVE_FOLDER, null);
   const folderId = await ensureFolder(p.b||"other", rootId);
   const head = await fetch(src, {method:"HEAD"});
@@ -540,8 +543,12 @@ async function pushPack(p, onProg){
   const res = await api("upload/drive/v3/files?uploadType=resumable&fields=id,name",
     {method:"POST", headers:{"Content-Type":"application/json"},
      body: JSON.stringify({name: p.n + ".zip", mimeType:"application/zip", parents:[folderId]})});
-  const url = res.headers.get("location");
-  if(!url) throw new Error("drive did not start the upload");
+  const url = res.headers.get("location") || res.headers.get("x-goog-upload-url");
+  if(!url){
+    let why = "";
+    try{ const tb = await res.text(); if(tb.trim()) why = ": "+tb.slice(0,140); }catch(e){}
+    throw new Error("drive did not start the upload (status "+res.status+why+")");
+  }
   const resp = await fetch(src);
   if(!resp.ok) throw new Error("store copy unreachable ("+resp.status+")");
   const reader = resp.body.getReader();
@@ -726,7 +733,8 @@ function renderRows(){
       else if(st2==="dled"){ btn.className="pq oliveline"; btn.textContent="on phone \u2713"; }
       else if(src2 && src2.kind==="copy"){ btn.className="pq fill"; btn.textContent="download"; }
       else if(src2 && src2.kind==="site"){ btn.className="pq ghost"; btn.textContent="waiting on fo"; }
-      else { btn.className="pq outline"; btn.textContent="ask fo"; }
+      else if(st2==="none"){ btn.className="pq outline"; btn.textContent="ask fo"; }
+      else { btn.className="pq ghost"; btn.textContent="waiting on fo"; btn.disabled=true; }
     };
     btn.addEventListener("click", ()=>{
       const s2 = srcOf(p);
