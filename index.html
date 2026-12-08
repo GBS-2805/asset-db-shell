@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>asset db push</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#161310; --ink2:#1d1915;
+  --card:rgba(255,255,255,.055); --card2:rgba(255,255,255,.08);
+  --line:rgba(255,255,255,.10); --line2:rgba(255,255,255,.16);
+  --peri:#98a0dd; --olive:#8a9455; --pink:#d98c9f; --amber:#e2a14f; --cyan:#7fc7d9;
+  --txt:#f0ece4; --dim:#a29a90;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+html,body{margin:0; padding:0; background:var(--ink); color:var(--txt);
+  font-family:"Space Grotesk",system-ui,sans-serif; font-size:15px; line-height:1.45}
+body{min-height:100vh; padding-bottom:env(safe-area-inset-bottom)}
+.goo{position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none}
+.goo i{position:absolute; border-radius:50%; filter:blur(70px); opacity:.16}
+.goo i:nth-child(1){width:340px;height:340px;background:var(--peri);top:-90px;left:-90px}
+.goo i:nth-child(2){width:280px;height:280px;background:var(--pink);top:34%;right:-110px}
+.goo i:nth-child(3){width:300px;height:300px;background:var(--olive);bottom:-100px;left:-60px}
+header{position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:10px;
+  padding:14px 16px; background:rgba(22,19,16,.72); backdrop-filter:blur(16px);
+  border-bottom:1px solid var(--line)}
+header h1{margin:0; font-size:19px; font-weight:600; letter-spacing:-.02em; flex:1; min-width:0;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.chip{font-size:11px; font-weight:500; letter-spacing:.02em; padding:4px 9px; border-radius:999px;
+  border:1px solid var(--line2); color:var(--dim); white-space:nowrap}
+.chip.on{color:var(--ink); background:var(--peri); border-color:transparent; font-weight:600}
+main{padding:16px; max-width:560px; margin:0 auto}
+.card{background:var(--card); border:1px solid var(--line); border-radius:20px;
+  backdrop-filter:blur(14px); padding:20px 18px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.card p{margin:0 0 14px; color:var(--dim)}
+.card p b{color:var(--txt); font-weight:600}
+button{font:inherit; font-weight:600; letter-spacing:-.01em; border:0; cursor:pointer; color:var(--ink)}
+.btn{display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  padding:12px 20px; border-radius:999px; background:var(--txt)}
+.btn:active{transform:scale(.97)}
+.btn.ghost{background:transparent; color:var(--txt); border:1px solid var(--line2)}
+.btn.mini{padding:8px 14px; font-size:13px; border-radius:999px; background:var(--peri)}
+.btn[disabled]{opacity:.38; cursor:default}
+.btn[disabled]:active{transform:none}
+.summary{display:flex; flex-wrap:wrap; gap:8px; margin:2px 0 14px}
+.summary .chip{font-size:12px; padding:6px 11px}
+.autoRow{display:flex; align-items:center; justify-content:space-between; gap:10px;
+  background:var(--card); border:1px solid var(--line); border-radius:14px;
+  padding:12px 14px; margin-bottom:14px}
+.autoRow span{font-size:14px}
+.autoRow small{display:block; color:var(--dim); font-size:11.5px; margin-top:2px}
+.switch{position:relative; width:46px; height:27px; flex:none}
+.switch input{opacity:0; width:100%; height:100%; margin:0; position:absolute; inset:0; cursor:pointer; z-index:2}
+.switch i{position:absolute; inset:0; border-radius:999px; background:rgba(255,255,255,.10);
+  border:1px solid var(--line2); transition:background .25s}
+.switch i:after{content:""; position:absolute; top:3px; left:3px; width:19px; height:19px;
+  border-radius:50%; background:var(--txt); transition:transform .28s cubic-bezier(.34,1.56,.64,1)}
+.switch input:checked + i{background:var(--peri); border-color:transparent}
+.switch input:checked + i:after{transform:translateX(19px); background:var(--ink)}
+.row{display:flex; align-items:center; gap:12px; padding:11px 12px; border-radius:16px;
+  background:var(--card); border:1px solid var(--line); margin-bottom:9px}
+.row .thumb{width:46px; height:46px; border-radius:12px; object-fit:cover; flex:none;
+  background:var(--ink2); border:1px solid var(--line)}
+.row .meta{flex:1; min-width:0}
+.row .meta b{display:block; font-size:13.5px; font-weight:600; letter-spacing:-.01em;
+  overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
+.row .meta small{color:var(--dim); font-size:11px}
+.row .meta small b{display:inline; color:var(--peri); font-size:11px; font-weight:600}
+.state{font-size:10.5px; font-weight:600; letter-spacing:.03em; padding:3px 8px; border-radius:999px; flex:none}
+.state.claimed{color:var(--amber); background:rgba(226,161,79,.13)}
+.state.store{color:var(--cyan); background:rgba(127,199,217,.13)}
+.state.pushed{color:var(--ink); background:var(--olive)}
+.prog{position:relative; height:5px; border-radius:99px; background:rgba(255,255,255,.08);
+  margin-top:8px; overflow:hidden}
+.prog i{position:absolute; inset:0; right:auto; width:0%; border-radius:99px;
+  background:linear-gradient(90deg,#f4ead9,#e8938f,#e2a14f,#7fc7d9);
+  transition:width .35s cubic-bezier(.22,1,.36,1)}
+#toast{position:fixed; left:50%; bottom:24px; transform:translate(-50%,80px); z-index:9;
+  max-width:88%; background:var(--card2); backdrop-filter:blur(16px); color:var(--txt);
+  border:1px solid var(--line2); border-radius:14px; padding:11px 16px; font-size:13px;
+  opacity:0; transition:transform .3s cubic-bezier(.22,1,.36,1), opacity .3s; pointer-events:none}
+#toast.show{transform:translate(-50%,0); opacity:1}
+.filters{display:flex; gap:8px; margin:0 0 12px; overflow-x:auto; scrollbar-width:none}
+.filters::-webkit-scrollbar{display:none}
+.filters button{background:transparent; color:var(--dim); border:1px solid var(--line);
+  padding:7px 13px; border-radius:999px; font-size:12.5px; font-weight:500; white-space:nowrap}
+.filters button.on{background:var(--txt); color:var(--ink); border-color:transparent}
+</style>
+</head>
+<body>
+<div class="goo"><i></i><i></i><i></i></div>
+<header>
+  <h1>asset db push</h1>
+  <span class="chip" id="authChip">drive not connected</span>
+  <button class="btn ghost mini" id="connectBtn" style="padding:8px 14px;font-size:13px">connect</button>
+</header>
+<main>
+  <section class="card" id="emptyCard">
+    <p><b>Your db never leaves the phone.</b> This shell reads asset_db.html straight from a file you pick, holds it in memory, and pushes claimed packs into your Drive. No pack list is stored or sent anywhere.</p>
+    <button class="btn" id="pickBtn">open your db</button>
+    <input type="file" id="dbFile" accept=".html,text/html" hidden>
+  </section>
+  <section id="loaded" hidden>
+    <div class="summary" id="summary"></div>
+    <label class="autoRow"><span>auto-push new<small>claimed packs with a store copy upload on their own</small></span>
+      <span class="switch"><input type="checkbox" id="autoPush"><i></i></span></label>
+    <div class="filters" id="filters"></div>
+    <div id="list"></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script>
+"use strict";
+const FIREBASE_CONFIG = {apiKey:"AIzaSyCQhsrU0K9AoahkZm0o7HZmlh51-tjQ2xE",authDomain:"asset-db-drive.firebaseapp.com",projectId:"asset-db-drive",storageBucket:"asset-db-drive.firebasestorage.app",messagingSenderId:"709006175441",appId:"1:709006175441:web:ab48ad6f7c773fc322e9f0"};
+const STORE_INDEX_URL = (typeof __STORE_INDEX_URL__ !== "undefined") ? __STORE_INDEX_URL__ : "";
+const DRIVE_FOLDER = "asset library";
+const $ = s => document.querySelector(s);
+let DB=null, COVERS={}, TOKEN=null, TOKEN_USER=null, INDEX=null, FILTER="todo", BUSY=false;
+let PUSHED = {};
+try{ PUSHED = JSON.parse(localStorage.getItem("adbpush.pushed")||"{}"); }catch(e){ PUSHED={}; }
+const savePushed = () => localStorage.setItem("adbpush.pushed", JSON.stringify(PUSHED));
+
+function toast(msg, ms=2600){ const t=$("#toast"); t.textContent=msg; t.classList.add("show");
+  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"), ms); }
+
+/* ---- db parsing ---- */
+function jsonSlice(text, after){
+  let i = after; while(text[i] !== "[" && text[i] !== "{") i++;
+  const start = i; let depth=0, inStr=false, esc=false;
+  for(; i<text.length; i++){
+    const ch = text[i];
+    if(inStr){ if(esc) esc=false; else if(ch==="\\") esc=true; else if(ch==='"') inStr=false; continue; }
+    if(ch==='"'){ inStr=true; continue; }
+    if(ch==="["||ch==="{") depth++;
+    else if(ch==="]"||ch==="}"){ depth--; if(depth===0) return text.slice(start, i+1); }
+  }
+  throw new Error("unterminated array in db");
+}
+function parseDb(text){
+  const m = text.match(/const\s+PACKS\s*=/);
+  if(!m) throw new Error("no PACKS array found");
+  const packs = JSON.parse(jsonSlice(text, m.index + m[0].length));
+  const c = text.match(/const\s+COVERS\s*=/);
+  const covers = c ? JSON.parse(jsonSlice(text, c.index + c[0].length)) : {};
+  return {packs, covers};
+}
+$("#pickBtn").addEventListener("click", ()=>$("#dbFile").click());
+$("#dbFile").addEventListener("change", e=>{
+  const f = e.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => { try{ loadDb(r.result); }catch(err){ toast("could not read that file: "+err.message); } };
+  r.readAsText(f);
+});
+function loadDb(text){
+  const {packs, covers} = parseDb(text);
+  DB = packs; COVERS = covers;
+  $("#emptyCard").hidden = true; $("#loaded").hidden = false;
+  refreshSummary();
+  buildFilters(); render();
+  if($("#autoPush").checked) autoPush();
+}
+
+/* ---- store index ---- */
+async function loadIndex(){
+  if(INDEX!==null) return;
+  if(!STORE_INDEX_URL || STORE_INDEX_URL.indexOf("http")!==0){ INDEX={}; return; }
+  try{ INDEX = await (await fetch(STORE_INDEX_URL)).json(); }
+  catch(e){ INDEX = {}; toast("store index unreachable, push disabled for now"); }
+}
+
+/* ---- auth ---- */
+let fbReady=false;
+function initFb(){
+  if(fbReady) return true;
+  if(!FIREBASE_CONFIG){ toast("shell not configured yet"); return false; }
+  try{ firebase.initializeApp(FIREBASE_CONFIG); fbReady=true; return true; }
+  catch(e){ toast("shell config broken"); return false; }
+}
+$("#connectBtn").addEventListener("click", connect);
+async function connect(){
+  if(!initFb()) return;
+  const prov = new firebase.auth.GoogleAuthProvider();
+  prov.addScope("https://www.googleapis.com/auth/drive.file");
+  try{
+    const res = await firebase.auth().signInWithPopup(prov);
+    TOKEN = res.credential.accessToken; TOKEN_USER = res.user.email;
+    $("#authChip").textContent = TOKEN_USER; $("#authChip").classList.add("on");
+    toast("drive connected");
+    render();
+    if($("#autoPush").checked) autoPush();
+  }catch(err){
+    if(err && err.code==="auth/popup-blocked"){
+      try{ await firebase.auth().signInWithRedirect(prov); }catch(e2){ toast("sign-in failed: "+e2.code); }
+    } else if(err && err.code==="auth/popup-closed-by-user"){ toast("sign-in window closed"); }
+    else if(err && err.code==="auth/unauthorized-domain"){ toast("this shell address is not allowed yet, one step left in the console"); }
+    else { toast("sign-in failed"+(err&&err.code?": "+err.code:"")); }
+  }
+}
+
+/* ---- drive ---- */
+async function api(path, opt){
+  opt = opt||{}; opt.headers = Object.assign({"Authorization":"Bearer "+TOKEN}, opt.headers||{});
+  const r = await fetch("https://www.googleapis.com/"+path, opt);
+  if(r.status===401){ TOKEN=null; $("#authChip").textContent="drive not connected";
+    $("#authChip").classList.remove("on"); throw new Error("drive session expired, connect again"); }
+  return r;
+}
+async function ensureFolder(name, parent){
+  let q = "name='"+name.replace(/'/g,"\\'")+"' and mimeType='application/vnd.google-apps.folder' and trashed=false";
+  if(parent) q += " and '"+parent+"' in parents";
+  const r = await api("drive/v3/files?q="+encodeURIComponent(q)+"&fields=files(id)&pageSize=1");
+  const j = await r.json();
+  if(j.files && j.files.length) return j.files[0].id;
+  const cr = await api("drive/v3/files?fields=id", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({name, mimeType:"application/vnd.google-apps.folder", parents: parent?[parent]:undefined})});
+  return (await cr.json()).id;
+}
+async function pushPack(p, onProg){
+  const src = (INDEX||{})[p.s];
+  if(!src) throw new Error("no store copy yet");
+  if(!TOKEN){ await connect(); if(!TOKEN) throw new Error("not connected"); }
+  const rootId = await ensureFolder(DRIVE_FOLDER, null);
+  const folderId = await ensureFolder(p.b||"other", rootId);
+  const head = await fetch(src, {method:"HEAD"});
+  const total = parseInt(head.headers.get("content-length")||"0",10);
+  if(!total) throw new Error("source did not report a size");
+  const res = await api("upload/drive/v3/files?uploadType=resumable&fields=id,name",
+    {method:"POST", headers:{"Content-Type":"application/json"},
+     body: JSON.stringify({name: p.n + ".zip", mimeType:"application/zip", parents:[folderId]})});
+  const url = res.headers.get("location");
+  if(!url) throw new Error("drive did not start the upload");
+  const resp = await fetch(src);
+  if(!resp.ok) throw new Error("store copy unreachable ("+resp.status+")");
+  const reader = resp.body.getReader();
+  const CHUNK = 8*1024*1024;
+  let pending = new Uint8Array(0), offset = 0;
+  while(true){
+    const {done, value} = await reader.read();
+    if(value && value.length){
+      const merged = new Uint8Array(pending.length + value.length);
+      merged.set(pending); merged.set(value, pending.length); pending = merged;
+    }
+    if(pending.length >= CHUNK || (done && pending.length > 0)){
+      const last = done;
+      const slice = (!last && pending.length > CHUNK) ? pending.subarray(0, CHUNK) : pending;
+      const range = "bytes "+offset+"-"+(offset+slice.length-1)+"/"+total;
+      const up = await fetch(url, {method:"PUT", headers:{"Content-Range":range}, body: slice});
+      if(up.status===200 || up.status===201){ onProg&&onProg(1); return await up.json(); }
+      if(up.status!==308) throw new Error("upload stalled ("+up.status+")");
+      offset += slice.length;
+      pending = pending.subarray(slice.length);
+      onProg&&onProg(Math.min(.99, offset/total));
+    }
+    if(done) break;
+  }
+  throw new Error("upload ended without a confirmation");
+}
+
+/* ---- ui ---- */
+function packState(p){
+  if(PUSHED[p.s]) return "pushed";
+  if(p.st===2) return "store";
+  if(p.st===1) return "claimed";
+  return "none";
+}
+function buildFilters(){
+  const fs = [["todo","to push"],["pushed","in drive"],["all","all"]];
+  $("#filters").innerHTML = fs.map(f=>'<button data-f="'+f[0]+'"'+(f[0]===FILTER?" class=on":"")+'>'+f[1]+'</button>').join("");
+  $("#filters").querySelectorAll("button").forEach(b=>b.addEventListener("click", ()=>{ FILTER=b.dataset.f; buildFilters(); render(); }));
+}
+function render(){
+  if(!DB) return;
+  const list = $("#list"); list.innerHTML="";
+  const rows = DB.filter(p=>{
+    const st = packState(p);
+    if(FILTER==="all") return st!=="none";
+    if(FILTER==="pushed") return st==="pushed";
+    return st==="claimed"||st==="store";
+  });
+  if(!rows.length){ list.innerHTML = '<p style="color:var(--dim);padding:8px 4px">nothing here.</p>'; return; }
+  rows.forEach(p=>{
+    const st = packState(p), hasSrc = !!(INDEX&&INDEX[p.s]);
+    const el = document.createElement("div"); el.className="row";
+    el.innerHTML =
+      '<img class="thumb" loading="lazy" alt="" src="'+(COVERS[p.s]||"")+'">'+
+      '<div class="meta"><b></b><small><b></b>'+(p.by?" · "+p.by:"")+'</small>'+
+        '<div class="prog" hidden><i></i></div></div>'+
+      '<span class="state '+st+'">'+(st==="pushed"?"in drive":st==="store"?"in store":"claimed")+'</span>';
+    el.querySelector(".meta b").textContent = p.n;
+    el.querySelector("small b").textContent = p.b||"";
+    if(st==="pushed"){
+      const d = new Date(PUSHED[p.s].at);
+      el.querySelector("small").innerHTML = (p.b||"")+(p.by?" · "+p.by:"")+" · "+d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
+    }
+    const btn = document.createElement("button");
+    btn.className="btn mini"; btn.textContent = st==="pushed" ? "pushed" : hasSrc ? "push" : "no store copy";
+    if(st==="pushed" || !hasSrc) btn.disabled = true;
+    btn.addEventListener("click", async ()=>{
+      if(BUSY) return;
+      BUSY=true;
+      const prog = el.querySelector(".prog"); prog.hidden=false;
+      const bar = prog.querySelector("i");
+      btn.disabled=true; btn.textContent="pushing…";
+      try{
+        const r = await pushPack(p, v=>{ bar.style.width=Math.round(v*100)+"%"; });
+        PUSHED[p.s]={id:r.id, at:Date.now()}; savePushed();
+        btn.textContent="pushed"; btn.disabled=true;
+        el.querySelector(".state").className="state pushed"; el.querySelector(".state").textContent="in drive";
+        toast("pushed to drive: "+p.n);
+        refreshSummary();
+      }catch(err){ toast(err.message||"push failed"); btn.disabled=false; btn.textContent="push"; prog.hidden=true; }
+      BUSY=false;
+    });
+    el.appendChild(btn);
+    list.appendChild(el);
+  });
+}
+function refreshSummary(){
+  if(!DB) return;
+  const claimed = DB.filter(p=>p.st===1).length, pulled = DB.filter(p=>p.st===2).length;
+  $("#summary").innerHTML =
+    '<span class="chip">'+DB.length+' packs</span>'+
+    '<span class="chip warn">'+claimed+' claimed</span>'+
+    '<span class="chip">'+pulled+' in the store</span>'+
+    '<span class="chip on">'+Object.keys(PUSHED).length+' in drive</span>';
+}
+$("#autoPush").addEventListener("change", e=>{
+  if(e.target.checked){ toast("auto-push on"); if(TOKEN) autoPush(); }
+});
+async function autoPush(){
+  if(!DB || !TOKEN || BUSY) return;
+  await loadIndex();
+  const queue = DB.filter(p=>packState(p)!=="pushed" && (INDEX&&INDEX[p.s]));
+  for(const p of queue){
+    if(packState(p)==="pushed") continue;
+    try{ const r = await pushPack(p, ()=>{}); PUSHED[p.s]={id:r.id, at:Date.now()}; savePushed(); }
+    catch(err){ toast("auto-push stopped: "+(err.message||"failed")); break; }
+  }
+  render(); refreshSummary();
+}
+(async ()=>{ await loadIndex(); if(DB) render(); })();
+</script>
+</body>
+</html>
