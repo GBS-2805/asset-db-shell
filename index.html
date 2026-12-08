@@ -343,7 +343,7 @@ async function zipPlan(src){
   return entries.length ? entries : null;
 }
 async function uploadStream(url, reader, total, skip, onProg, save){
-  let offset=0, pending=new Uint8Array(0);
+  let offset=skip||0, pending=new Uint8Array(0);
   if(skip>0){
     let s=skip;
     while(s>0){
@@ -398,7 +398,8 @@ async function pushUnzipped(p, src, plan, onProg){
     startI = RESUME.next||0;
     if(RESUME.url){ curE = RESUME.e||startI; curUrl = RESUME.url; curOff = RESUME.off||0; }
   }
-  const ids = []; let done = 0;
+  const ids = (RESUME && RESUME.s===p.s && RESUME.mode==='uz' && RESUME.ids) ? RESUME.ids.slice() : [];
+  let done = 0;
   for(let i=0;i<plan.length;i++){
     const e = plan[i];
     if(i<startI){ done += e.usize; continue; }
@@ -419,7 +420,7 @@ async function pushUnzipped(p, src, plan, onProg){
           url = curUrl;
         } else if(pr.status===200 || pr.status===201){
           ids.push((await pr.json()).id); done += e.usize;
-          saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1});
+          saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1, ids: ids});
           onProg && onProg(Math.min(.99, done/totalBytes));
           continue;
         }
@@ -438,12 +439,12 @@ async function pushUnzipped(p, src, plan, onProg){
     if(!dRes.ok && dRes.status!==206) throw new Error("zip data unreachable ("+dRes.status+")");
     let stream = dRes.body;
     if(e.method===8) stream = stream.pipeThrough(new DecompressionStream("deflate-raw"));
-    const save = (o,u,t)=>{ saveUpload(p.s, u, o, t, e.name, src, {mode:'uz', e:i, next:i}); };
+    const save = (o,u,t)=>{ saveUpload(p.s, u, o, t, e.name, src, {mode:'uz', e:i, next:i, ids: ids}); };
     const prog = (o)=>{ onProg && onProg(Math.min(.99, (done+o)/totalBytes)); };
     const fid = await uploadStream(url, stream.getReader(), total, off, prog, save);
     ids.push(fid.id);
     done += e.usize;
-    saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1});
+    saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1, ids: ids});
     onProg && onProg(Math.min(.99, done/totalBytes));
   }
   clearUpload();
