@@ -868,8 +868,9 @@ async function verifyDrive(force){
       let cleared2=0;
       for(let i=0;i<ids.length;i+=8){
         await Promise.all(ids.slice(i,i+8).map(async sid=>{
-          try{ const r = await api("drive/v3/files/"+encodeURIComponent(PUSHED[sid].id)+"?fields=id");
-            if(r.status===404){ delete PUSHED[sid]; cleared2++; }
+          try{ const r = await api("drive/v3/files/"+encodeURIComponent(PUSHED[sid].id)+"?fields=id,trashed");
+            const j=await r.json().catch(()=>({}));
+            if(r.status===404 || j.trashed){ delete PUSHED[sid]; cleared2++; }
           }catch(e){}
         }));
       }
@@ -879,13 +880,24 @@ async function verifyDrive(force){
       return;
     }
     let cleared=0;
-    Object.keys(PUSHED).forEach(sid=>{
+    const alive=Object.keys(PUSHED).filter(sid=>{
       const rec=PUSHED[sid];
-      if(!rec) return;
-      if((CUR && CUR.s===sid) || QSET[sid]) return;
-      if(rec.at && Date.now()-rec.at<90000) return;
-      if(!present.has(rec.id) && !(rec.n && names.has(rec.n))){ delete PUSHED[sid]; cleared++; }
+      if(!rec) return false;
+      if((CUR && CUR.s===sid) || QSET[sid]) return false;
+      if(rec.at && Date.now()-rec.at<90000) return false;
+      if(!present.has(rec.id) && !(rec.n && names.has(rec.n))){ delete PUSHED[sid]; cleared++; return false; }
+      return true;
     });
+    // folder still present but emptied out (files deleted one by one) counts as gone too
+    for(let i=0;i<alive.length;i+=8){
+      await Promise.all(alive.slice(i,i+8).map(async sid=>{
+        try{
+          const r=await api("drive/v3/files?q="+encodeURIComponent("'"+PUSHED[sid].id+"' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder'")+"&fields=files(id)&pageSize=1");
+          const j=await r.json().catch(()=>({}));
+          if(!j.files || !j.files.length){ delete PUSHED[sid]; cleared++; }
+        }catch(e){}
+      }));
+    }
     if(cleared){ savePushed(); renderRows(); updateBrandStats();
       toast("drive check: "+cleared+" zip"+(cleared===1?"":"s")+" gone from drive, can push again"); }
   }catch(e){}finally{ SWEEP_BUSY=false; }
