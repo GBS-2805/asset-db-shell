@@ -301,7 +301,7 @@ try{ SET = Object.assign(SET, JSON.parse(localStorage.getItem("adbpush.settings"
 SET.dest="drive";
 const savePushed = () => localStorage.setItem("adbpush.pushed", JSON.stringify(PUSHED));
 let RESUME=null; try{ RESUME=JSON.parse(localStorage.getItem("adbpush.upload")||"null"); }catch(e){}
-const saveUpload = (s,url,offset,total,n)=>{ RESUME={s,url,offset,total,n};
+const saveUpload = (s,url,offset,total,n,src)=>{ RESUME={s,url,offset,total,n,src};
   try{ localStorage.setItem("adbpush.upload", JSON.stringify(RESUME)); }catch(e){} };
 const clearUpload = ()=>{ RESUME=null; try{ localStorage.removeItem("adbpush.upload"); }catch(e){} };
 const saveDled = () => localStorage.setItem("adbpush.downloaded", JSON.stringify(DLED));
@@ -321,7 +321,7 @@ function packState(p){
   return "none";
 }
 function enqueue(p){
-  if(!p || QSET[p.s]) return false;
+  if(!p || QSET[p.s] || (CUR && CUR.s===p.s)) return false;
   const st = packState(p);
   if(st==="pushed" || st==="dled") return false;
   const src = srcOf(p);
@@ -333,8 +333,10 @@ function enqueue(p){
 function saveQueue(){ try{ localStorage.setItem("adbpush.queue", JSON.stringify(QUEUE.map(p=>p.s).concat(CUR?[CUR.s]:[]))); }catch(e){} }
 function resumeUpload(){
   if(!DB || !RESUME || !RESUME.s || !RESUME.url || PUSHED[RESUME.s]) return;
+  if(QSET[RESUME.s] || (CUR && CUR.s===RESUME.s)) return;
   const rp = DB.find(x=>x.s===RESUME.s);
-  if(rp && TOKEN && !(TOKEN_EXP && Date.now()+60000>TOKEN_EXP)) enqueue(rp);
+  if(!rp || !TOKEN || (TOKEN_EXP && Date.now()+60000>TOKEN_EXP)) return;
+  QSET[rp.s]=1; QUEUE.push(rp); saveQueue(); updateQueueUi(); pump();
 }
 function resumeQueue(saved){
   if(!DB) return;
@@ -630,7 +632,8 @@ async function verifyDrive(force){
   }catch(e){}
 }
 async function pushPack(p, onProg){
-  const src = (INDEX||{})[p.s];
+  const resume = (RESUME && RESUME.s===p.s && RESUME.url && RESUME.total) ? RESUME : null;
+  const src = (INDEX||{})[p.s] || (resume && resume.src) || null;
   if(!src) throw new Error("no store copy yet");
   const staleTok = !TOKEN || (TOKEN_EXP && Date.now()+60000>TOKEN_EXP);
   if(staleTok){
@@ -640,7 +643,6 @@ async function pushPack(p, onProg){
       clearAuth(); toast("drive session expired, tap a pack to reconnect"); throw new Error("drive session expired, connect again");
     }
   }
-  const resume = (RESUME && RESUME.s===p.s && RESUME.url && RESUME.total) ? RESUME : null;
   let url = null, offset = 0, total = 0;
   if(resume){
     const head = await fetch(src, {method:"HEAD"});
@@ -712,7 +714,7 @@ async function pushPack(p, onProg){
       if(up.status!==308) throw new Error("upload stalled ("+up.status+")");
       offset += slice.length;
       pending = pending.subarray(slice.length);
-      saveUpload(p.s, url, offset, total, p.n);
+      saveUpload(p.s, url, offset, total, p.n, src);
       onProg&&onProg(Math.min(.99, offset/total));
     }
     if(done) break;
