@@ -402,66 +402,98 @@ async function pushUnzipped(p, src, plan, onProg){
   const rootId = await ensureFolder(DRIVE_FOLDER, null);
   const brandId = await ensureFolder(p.b||"other", rootId);
   const folderId = await ensureFolder(p.n, brandId);
+  const existing = {};
+  try{
+    const q = encodeURIComponent("'"+folderId+"' in parents and trashed=false");
+    const lr = await api("drive/v3/files?q="+q+"&fields=files(id,name,size)&pageSize=1000");
+    const lj = await lr.json().catch(()=>({}));
+    (lj.files||[]).forEach(f=>{ if(f.name) existing[f.name] = {id: f.id, size: parseInt(f.size||"0",10)||0}; });
+  }catch(e){}
   const totalBytes = plan.reduce((a,e)=>a+e.usize,0);
-  let startI = 0, curE = -1, curUrl = null, curOff = 0;
+  const filed = [], ids = [], sess = {};
+  let skipped = 0;
   if(RESUME && RESUME.s===p.s && RESUME.mode==='uz'){
-    startI = RESUME.next||0;
-    if(RESUME.url){ curE = RESUME.e||startI; curUrl = RESUME.url; curOff = RESUME.off||0; }
+    (RESUME.filed||[]).forEach(i=>{ if(!filed.includes(i)) filed.push(i); });
+    (RESUME.ids||[]).forEach(id=>{ ids.push(id); });
+    if(RESUME.skipped) skipped = RESUME.skipped;
+    if(RESUME.sess){ for(const k in RESUME.sess){ if(plan[k]) sess[k] = RESUME.sess[k]; } }
+    else if(RESUME.next != null){
+      for(let i=0;i<Math.min(RESUME.next||0, plan.length);i++){ if(!filed.includes(i)) filed.push(i); }
+      if(RESUME.e != null && RESUME.url && plan[RESUME.e]) sess[RESUME.e] = {url: RESUME.url, off: RESUME.off||0, total: plan[RESUME.e].usize};
+    }
   }
-  const ids = (RESUME && RESUME.s===p.s && RESUME.mode==='uz' && RESUME.ids) ? RESUME.ids.slice() : [];
-  let done = 0;
-  for(let i=0;i<plan.length;i++){
-    const e = plan[i];
-    if(i<startI){ done += e.usize; continue; }
-    const lh = await readRange(src, e.localOff, e.localOff+29);
-    if(lh.length<30) throw new Error("zip header short read");
-    onProg && onProg(Math.min(.99, done/totalBytes), {i:i, n:plan.length, name:e.name});
-    const nlen = lh[26] | lh[27]<<8, elen = lh[28] | lh[29]<<8;
-    const dataStart = e.localOff + 30 + nlen + elen;
-    let url = null, off = 0, total = e.usize;
-    if(i===curE && curUrl){
+  const filedSet = new Set(filed);
+  let failed = null, cursor = 0;
+  const saveRecord = () => {
+    saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', filed: filed.slice(), ids: ids.slice(), sess: JSON.parse(JSON.stringify(sess)), skipped: skipped, local: isLocalSrc(src)});
+  };
+  const progTick = () => {
+    let b = 0; filed.forEach(i=>{ b += plan[i].usize; });
+    for(const k in sess){ const e = plan[k]; b += Math.min(sess[k].off||0, e ? e.usize : 0); }
+    onProg && onProg(Math.min(.99, totalBytes ? b/totalBytes : 1), {files: filed.length, n: plan.length});
+  };
+  const finishEntry = (i, fid) => {
+    ids.push(fid); if(!filedSet.has(i)){ filedSet.add(i); filed.push(i); }
+    delete sess[i]; saveRecord(); progTick();
+  };
+  const CONC = 3;
+  const worker = async () => {
+    while(!failed){
+      const i = cursor++;
+      if(i >= plan.length) return;
+      if(filedSet.has(i)) continue;
+      const e = plan[i];
+      if(existing[e.name] && existing[e.name].size === e.usize){
+        skipped++; finishEntry(i, existing[e.name].id); continue;
+      }
       try{
-        const pr = await fetch(curUrl, {method:"PUT", headers:{"Content-Range":"bytes */"+total}});
-        if(pr.status===308){
-          const m=(pr.headers.get("range")||"").match(/bytes=0-(\d+)/);
-          off = m ? parseInt(m[1],10)+1 : curOff;
-          if(off>total) throw new Error("bad resume offset");
-          url = curUrl;
-        } else if(pr.status===200 || pr.status===201){
-          ids.push((await pr.json()).id); done += e.usize;
-          saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1, ids: ids, local: isLocalSrc(src)});
-          onProg && onProg(Math.min(.99, done/totalBytes));
-          continue;
+        const lh = await readRange(src, e.localOff, e.localOff+29);
+        if(lh.length<30) throw new Error("zip header short read");
+        const nlen = lh[26] | lh[27]<<8, elen = lh[28] | lh[29]<<8;
+        const dataStart = e.localOff + 30 + nlen + elen;
+        let url = null, off = 0;
+        if(sess[i] && sess[i].url){
+          const total = e.usize;
+          try{
+            const pr = await fetch(sess[i].url, {method:"PUT", headers:{"Content-Range":"bytes */"+total}});
+            if(pr.status===200 || pr.status===201){ finishEntry(i, (await pr.json()).id); continue; }
+            if(pr.status===308){
+              const m=(pr.headers.get("range")||"").match(/bytes=0-(\d+)/);
+              off = m ? parseInt(m[1],10)+1 : (sess[i].off||0);
+              if(off>total){ off = 0; delete sess[i]; } else url = sess[i].url;
+            } else delete sess[i];
+          }catch(e2){ delete sess[i]; }
         }
-      }catch(e2){}
+        if(!url){
+          const res = await api("upload/drive/v3/files?uploadType=resumable&fields=id,name",
+            {method:"POST", headers:{"Content-Type":"application/json"},
+             body: JSON.stringify({name: e.name, mimeType: guessMime(e.name), parents:[folderId]})});
+          url = res.headers.get("location") || res.headers.get("x-goog-upload-url");
+          const upid = res.headers.get("x-guploader-uploadid");
+          if(!url && upid) url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id="+upid;
+          if(!url) throw new Error("drive did not start the upload (status "+res.status+")");
+          sess[i] = {url: url, off: 0, total: e.usize}; saveRecord();
+        }
+        let stream = null;
+        if(isLocalSrc(src)) stream = src.file.slice(dataStart, dataStart+e.csize).stream();
+        else {
+          const dRes = await fetch(src, {headers:{Range:"bytes="+dataStart+"-"+(dataStart+e.csize-1)}});
+          if(!dRes.ok && dRes.status!==206) throw new Error("zip data unreachable ("+dRes.status+")");
+          stream = dRes.body;
+        }
+        if(e.method===8) stream = stream.pipeThrough(new DecompressionStream("deflate-raw"));
+        const save = (o,u,t)=>{ sess[i] = {url:u, off:o, total:t}; saveRecord(); progTick(); };
+        const fid = await uploadStream(url, stream.getReader(), e.usize, off, progTick, save);
+        finishEntry(i, fid.id);
+      }catch(err){ if(!failed) failed = err; return; }
     }
-    if(!url){
-      const res = await api("upload/drive/v3/files?uploadType=resumable&fields=id,name",
-        {method:"POST", headers:{"Content-Type":"application/json"},
-         body: JSON.stringify({name: e.name, mimeType: guessMime(e.name), parents:[folderId]})});
-      url = res.headers.get("location") || res.headers.get("x-goog-upload-url");
-      const upid = res.headers.get("x-guploader-uploadid");
-      if(!url && upid) url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id="+upid;
-      if(!url) throw new Error("drive did not start the upload (status "+res.status+")");
-    }
-    let stream = null;
-    if(isLocalSrc(src)) stream = src.file.slice(dataStart, dataStart+e.csize).stream();
-    else {
-      const dRes = await fetch(src, {headers:{Range:"bytes="+dataStart+"-"+(dataStart+e.csize-1)}});
-      if(!dRes.ok && dRes.status!==206) throw new Error("zip data unreachable ("+dRes.status+")");
-      stream = dRes.body;
-    }
-    if(e.method===8) stream = stream.pipeThrough(new DecompressionStream("deflate-raw"));
-    const save = (o,u,t)=>{ saveUpload(p.s, u, o, t, e.name, src, {mode:'uz', e:i, next:i, ids: ids, local: isLocalSrc(src)}); };
-    const prog = (o)=>{ onProg && onProg(Math.min(.99, (done+o)/totalBytes)); };
-    const fid = await uploadStream(url, stream.getReader(), total, off, prog, save);
-    ids.push(fid.id);
-    done += e.usize;
-    saveUpload(p.s, null, 0, 0, p.n, src, {mode:'uz', next:i+1, ids: ids, local: isLocalSrc(src)});
-    onProg && onProg(Math.min(.99, done/totalBytes));
-  }
+  };
+  const workers = [];
+  for(let w=0; w<Math.min(CONC, plan.length); w++) workers.push(worker());
+  await Promise.all(workers);
+  if(failed) throw failed;
   clearUpload();
-  return {id: folderId, ids: ids};
+  return {id: folderId, ids: ids, skipped: skipped};
 }
 const saveDled = () => localStorage.setItem("adbpush.downloaded", JSON.stringify(DLED));
 const saveSet = () => localStorage.setItem("adbpush.settings", JSON.stringify(SET));
@@ -535,7 +567,7 @@ function phoneProg(frac, info){
   if(!f || !c) return;
   f.style.width = Math.round(frac*100)+"%";
   if(info && PH.pushing){
-    c.textContent = info.i+" / "+PH.pushing.total+" files \u00b7 "+fmtSize(Math.round(frac*PH.pushing.bytes))+" of "+fmtSize(PH.pushing.bytes)+(info.name?" \u00b7 "+info.name:"");
+    c.textContent = (info.files!=null?info.files:0)+" / "+PH.pushing.total+" files \u00b7 "+fmtSize(Math.round(frac*PH.pushing.bytes))+" of "+fmtSize(PH.pushing.bytes);
   }
 }
 async function startPhonePush(p, file){
@@ -555,10 +587,10 @@ async function startPhonePush(p, file){
   phonePanel(PH.pushing.total, PH.pushing.bytes);
   try{
     const res = await pushUnzipped(p, src, plan, phoneProg);
-    PUSHED[p.s] = {id:res.id, ids:res.ids, n:p.n, at:Date.now()}; savePushed();
+    PUSHED[p.s] = {id:res.id, ids:res.ids, n:p.n, at:Date.now(), sk:res.skipped||0}; savePushed();
     delete QSET[p.s]; PH.pushing=null;
     if(row) row.refresh(); updateBrandStats();
-    toast("pushed to drive: "+p.n);
+    toast("pushed to drive: "+p.n+(res.skipped ? " ("+res.skipped+" already there)" : ""));
     if(PSPACK && PSPACK.s===p.s) openPack(p);
   }catch(err){
     clearUpload(); delete QSET[p.s]; PH.pushing=null;
@@ -621,8 +653,8 @@ async function pump(){
     for(let att=0; att<3 && !PAUSED; att++){
       try{
         const r = await pushPack(CUR, v=>{ CURPROG=v; updateQueueUi(); if(row) row.setProg(v); });
-        PUSHED[CUR.s]={id:r.id, ids:r.ids, n:CUR.n, at:Date.now()}; savePushed();
-        toast("pushed to drive: "+CUR.n);
+        PUSHED[CUR.s]={id:r.id, ids:r.ids, n:CUR.n, at:Date.now(), sk:r.skipped||0}; savePushed();
+        toast("pushed to drive: "+CUR.n+(r.skipped ? " ("+r.skipped+" already there)" : ""));
         done=true; break;
       }catch(err){
         lastErr=err;
@@ -672,7 +704,7 @@ function brandGroups(){
     return sb-sa;
   });
 }
-function fmtSize(by){ if(!by) return "\u2014"; return by>=1e9 ? (by/1e9).toFixed(1)+" gb" : Math.round(by/1e6)+" mb"; }
+function fmtSize(by){ if(!by) return "0 kb"; return by>=1e9 ? (by/1e9).toFixed(1)+" gb" : Math.round(by/1e6)+" mb"; }
 function idbOpen(){
   return new Promise((res, rej) => {
     const r = indexedDB.open("adb", 1);
@@ -1181,17 +1213,20 @@ function openPack(p){
     mk("in drive \u2713", closePack, true);
     const rec = PUSHED[p.s];
     if(rec && rec.id){
-      api("drive/v3/files/"+encodeURIComponent(rec.id)+"?fields=id").then(r=>{
-        if(r.status===404){
-          delete PUSHED[p.s]; savePushed(); renderRows(); updateBrandStats();
-          if(PSPACK && PSPACK.s===p.s){
-            const old=[...$("#psActions").children].find(b=>b.textContent==="in drive \u2713");
-            if(old){ const nb=document.createElement("button"); nb.className="pact";
-              nb.textContent="save to drive"; nb.addEventListener("click", ()=>{ enqueue(p); closePack(); });
-              old.replaceWith(nb); }
-          }
-          toast("gone from drive: "+p.n+" (can push again)");
-        }
+      const recAt = rec.at;
+      const all = (rec.ids||[]);
+      const sample = all.length<=5 ? all.slice() : [all[0], all[Math.floor(all.length/3)], all[Math.floor(all.length*2/3)], all[all.length-2], all[all.length-1]];
+      const checks = [rec.id].concat(sample).map(id =>
+        api("drive/v3/files/"+encodeURIComponent(id)+"?fields=id").then(r=>r.status).catch(()=>0));
+      Promise.all(checks).then(sts=>{
+        const cur = PUSHED[p.s];
+        if(!cur || cur.at !== recAt) return;
+        const folderGone = sts[0]===404;
+        const missing = sts.slice(1).filter(s=>s===404).length;
+        if(!folderGone && !missing) return;
+        delete PUSHED[p.s]; savePushed(); renderRows(); updateBrandStats();
+        if(PSPACK && PSPACK.s===p.s) openPack(p);
+        toast(folderGone ? "gone from drive: "+p.n+" (can push again)" : "missing files in drive: "+p.n+" (can push again to repair)");
       }).catch(()=>{});
     }
   }
