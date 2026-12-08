@@ -263,6 +263,7 @@ body.psheet #psheet{transform:translateY(0)}
 <div id="sheet">
   <div class="sh-title">settings<span id="shDone">done</span></div>
 <div class="setrow"><span id="folderLbl">drive folder</span><i id="folderVal">asset library / <b>&lt;brand&gt;</b> /</i></div>
+  <div class="setrow"><span>drive check<small id="drvsub">build dec8-5 &middot; runs on open, on packs, every minute</small></span><i id="drvval">&mdash;</i></div>
   <div class="setrow"><span>auto-fetch unpushed<small>follows the auto switch on each brand card</small></span>
     <span class="switch"><input type="checkbox" id="autoFetch"><i></i></span></div>
   <div class="setrow"><span>auto-push new claims<small>claimed packs with a store copy queue on their own, any brand</small></span>
@@ -503,7 +504,7 @@ function toast(msg, ms=2600){ const t=$("#toast"); t.textContent=msg; t.classLis
   clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"), ms); }
 
 /* ---- queue ---- */
-let QUEUE=[], QSET={}, PAUSED=false, RUNNING=false, CUR=null, CURPROG=0, SITE_WAIT=null;
+let QUEUE=[], QSET={}, PAUSED=false, RUNNING=false, CUR=null, CURPROG=0, SIT, DRIVE_LAST=nullE_WAIT=null;
 const QPROG={};
 function packState(p){
   if(PUSHED[p.s]) return "pushed";
@@ -843,27 +844,28 @@ async function verifyDrive(force){
   if(TOKEN_EXP && Date.now()+60000>TOKEN_EXP) return;
   if(SWEEP_BUSY) return;
   SWEEP_BUSY = true; DRIVE_CHECKED = Date.now();
+  DRIVE_LAST = {t:Date.now(), cleared:0, kept:[], st:"running"};
   const wd = setTimeout(()=>{ SWEEP_BUSY=false; }, 25000);
   const norm = j => { const s=new Set(), n=new Set();
     (j.files||[]).forEach(f=>{ if(f.mimeType==="application/vnd.google-apps.folder"){ s.add(f.id); return; } s.add(f.id); n.add(f.name); });
     return [s,n]; };
   try{
     const qr = await api("drive/v3/files?q="+encodeURIComponent("name='asset library' and mimeType='application/vnd.google-apps.folder' and trashed=false")+"&fields=files(id)&pageSize=5");
-    if(!qr.ok) return;
+    if(!qr.ok){ DRIVE_LAST.st="failed"; return; }
     const qj = await qr.json().catch(()=>({}));
     let present=new Set(), names=new Set();
     const rootId = qj.files && qj.files.length ? qj.files[0].id : null;
     if(rootId){
       const fr = await api("drive/v3/files?q="+encodeURIComponent("'"+rootId+"' in parents and trashed=false")+"&fields=files(id,name,mimeType)&pageSize=200");
-      if(!fr.ok) return;
+      if(!fr.ok){ DRIVE_LAST.st="failed"; return; }
       const [s1,n1] = norm(await fr.json().catch(()=>({})));
       s1.forEach(x=>present.add(x)); n1.forEach(x=>names.add(x));
       const cr = await api("drive/v3/files?q="+encodeURIComponent("'"+rootId+"' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false")+"&fields=files(id)&pageSize=50");
-      if(!cr.ok) return;
+      if(!cr.ok){ DRIVE_LAST.st="failed"; return; }
       const cj = await cr.json().catch(()=>({}));
       for(const k of (cj.files||[])){
         const sr = await api("drive/v3/files?q="+encodeURIComponent("'"+k.id+"' in parents and trashed=false")+"&fields=files(id,name)&pageSize=200");
-        if(!sr.ok) return;
+        if(!sr.ok){ DRIVE_LAST.st="failed"; return; }
         const [s2,n2] = norm(await sr.json().catch(()=>({})));
         s2.forEach(x=>present.add(x)); n2.forEach(x=>names.add(x));
       }
@@ -880,6 +882,7 @@ async function verifyDrive(force){
           }catch(e){}
         }));
       }
+      DRIVE_LAST.cleared=cleared2; DRIVE_LAST.st="done";
       savePushed();
       if(cleared2){ renderRows(); updateBrandStats();
         toast("drive check: "+cleared2+" zip"+(cleared2===1?"":"s")+" gone from drive, can push again"); }
@@ -889,10 +892,10 @@ async function verifyDrive(force){
     const alive=Object.keys(PUSHED).filter(sid=>{
       const rec=PUSHED[sid];
       if(!rec) return false;
-      if((CUR && CUR.s===sid) || QSET[sid]) return false;
-      if(rec.at && Date.now()-rec.at<90000) return false;
+      if((CUR && CUR.s===sid) || QSET[sid]){ DRIVE_LAST.kept.push((rec.n||sid)+": queued"); return false; }
+      if(rec.at && Date.now()-rec.at<90000){ DRIVE_LAST.kept.push((rec.n||sid)+": just pushed"); return false; }
       if(!present.has(rec.id) && !(rec.n && names.has(rec.n))){ delete PUSHED[sid]; cleared++; return false; }
-      if(!(rec.filed && rec.filed.length)) return false;
+      if(!(rec.filed && rec.filed.length)){ DRIVE_LAST.kept.push((rec.n||sid)+": on drive"); return false; }
       return true;
     });
     // folder still present but emptied out (files deleted one by one) counts as gone too
@@ -903,12 +906,16 @@ async function verifyDrive(force){
           const j=await r.json().catch(()=>({}));
           const gone = r.status===404 || (r.ok && (!j.files || !j.files.length));
           if(gone){ delete PUSHED[sid]; cleared++; }
+          else { DRIVE_LAST.kept.push((PUSHED[sid]&&PUSHED[sid].n||sid)+": on drive"); }
         }catch(e){}
       }));
     }
+    DRIVE_LAST.cleared=cleared; DRIVE_LAST.st="done";
     if(cleared){ savePushed(); renderRows(); updateBrandStats();
       toast("drive check: "+cleared+" zip"+(cleared===1?"":"s")+" gone from drive, can push again"); }
-  }catch(e){}finally{ clearTimeout(wd); SWEEP_BUSY=false; }
+    drvStat();
+  }catch(e){ if(DRIVE_LAST) DRIVE_LAST.st="failed"; }
+  finally{ clearTimeout(wd); SWEEP_BUSY=false; if(DRIVE_LAST && DRIVE_LAST.st==="running") DRIVE_LAST.st="done"; drvStat(); }
 }
 async function pushPack(p, onProg){
   let resume = (RESUME && RESUME.s===p.s) ? RESUME : null;
@@ -1306,6 +1313,21 @@ $("#autoPush").addEventListener("change", e=>{ SET.autoPush=e.target.checked; sa
   if(SET.autoPush){ sweep(); toast("auto-push on"); } });
 applySettingsUi();
 
+function drvStat(){
+  const el=$("#drvval"); if(!el) return;
+  if(!TOKEN){ el.textContent="signed out"; return; }
+  if(!DRIVE_LAST){ el.textContent="waiting for first check"; return; }
+  const sec=Math.round((Date.now()-DRIVE_LAST.t)/1000);
+  const ago=sec<8?"just now":sec<90?sec+"s ago":Math.round(sec/60)+" min ago";
+  const bits=[ago];
+  if(DRIVE_LAST.st==="running") bits.push("checking drive");
+  else if(DRIVE_LAST.st==="failed") bits.push("couldn't reach drive, will retry");
+  if(DRIVE_LAST.cleared) bits.push(DRIVE_LAST.cleared+" cleared");
+  if(DRIVE_LAST.kept.length) bits.push(DRIVE_LAST.kept.join(", "));
+  if(!DRIVE_LAST.cleared && !DRIVE_LAST.kept.length && DRIVE_LAST.st==="done") bits.push("everything matched");
+  el.textContent=bits.join(" \u00b7 ");
+}
+setInterval(drvStat, 1500);
 (async ()=>{
   let savedUi=null, savedQ=null;
   try{ savedUi=JSON.parse(localStorage.getItem("adbpush.ui")||"null"); }catch(e){}
