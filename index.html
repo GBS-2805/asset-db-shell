@@ -139,6 +139,21 @@ button{font:inherit; font-weight:600; letter-spacing:-.01em; border:0; cursor:po
   transform:translateY(105%); transition:transform .5s cubic-bezier(.2,.9,.25,1.02)}
 body.sheet #backdrop{opacity:1; pointer-events:auto}
 body.sheet #sheet{transform:translateY(0)}
+#psheet{position:fixed; left:0; right:0; bottom:0; z-index:10; background:#1d1915;
+  border-radius:18px 18px 0 0; padding:16px 16px calc(18px + env(safe-area-inset-bottom));
+  transform:translateY(105%); transition:transform .3s cubic-bezier(.2,.9,.25,1); max-height:88vh; overflow:auto}
+body.psheet #backdrop{opacity:1; pointer-events:auto}
+body.psheet #psheet{transform:translateY(0)}
+.pshead{display:flex; gap:12px; align-items:center; margin-bottom:12px}
+.pshead img{width:74px; height:74px; border-radius:12px; object-fit:cover; background:#242019; flex:none}
+.pshead b{display:block; font-size:15.5px; line-height:1.25}
+.pshead small{display:block; color:var(--dim); font-size:12px; margin-top:3px}
+#psDone{margin-left:auto; font-size:13px; color:var(--peri); font-weight:600; cursor:pointer; flex:none}
+.pact{display:block; width:100%; margin-top:8px; padding:11px 14px; font:inherit; font-size:13px;
+  font-weight:600; color:var(--txt); background:#26221c; border:0; border-radius:12px; text-align:center}
+.pact:disabled{opacity:.45}
+.pact.alt{background:none; border:1px solid #332d25}
+.pshint{font-size:12.5px; color:var(--dim); line-height:1.5; margin-top:10px}
 .sh-title{display:flex; justify-content:space-between; align-items:center;
   font-size:15px; font-weight:600; margin-bottom:14px}
 #shDone{font-size:13px; color:var(--peri); font-weight:600}
@@ -212,6 +227,12 @@ body.sheet #sheet{transform:translateY(0)}
     <span class="switch"><input type="checkbox" id="autoPush"><i></i></span></div>
   <div class="sh-label">fetch source</div>
   <div class="src">a pack&rsquo;s claim link straight from the site when it has one, its store copy otherwise. site links pull to this phone (the claim email is copied for you, confirm it in the tab); drive pushes stream store copies.</div>
+</div>
+<div id="psheet">
+  <div class="pshead"><img id="psCover" alt=""><div><b id="psName"></b><small id="psMeta"></small></div>
+    <span id="psDone">done</span></div>
+  <div id="psActions"></div>
+  <div class="pshint" id="psHint" hidden></div>
 </div>
 <div id="toast"></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -635,7 +656,7 @@ function renderRows(){
   const rows = DB.filter(p=>{
     if(BRAND_FILTER && (p.b||"other")!==BRAND_FILTER) return false;
     const st = packState(p);
-    if(FILTER==="all") return st!=="none";
+    if(FILTER==="all") return true;
     if(FILTER==="pushed") return st==="pushed";
     return st==="claimed"||st==="store";
   });
@@ -659,9 +680,11 @@ function renderRows(){
     else if(st==="dled") btn.textContent = "on phone";
     else if(src && src.kind==="copy") btn.textContent = SET.dest==="drive" ? "queue" : "to phone";
     else if(src && src.kind==="site") btn.textContent = SET.dest==="phone" ? "from site" : "needs pull";
+    else if(st==="none") btn.textContent = "claim it";
     else btn.textContent = "needs pull";
-    if(inQ || st==="pushed" || st==="dled" || !src || (src.kind==="site" && SET.dest==="drive")) btn.disabled = true;
+    if(inQ || st==="pushed" || st==="dled" || (!src && st!=="none") || (src && src.kind==="site" && SET.dest==="drive")) btn.disabled = true;
     btn.addEventListener("click", ()=>{
+      if(st==="none"){ openStorePage(p); return; }
       const s2 = srcOf(p);
       if(s2 && s2.kind==="site" && SET.dest==="phone"){
         openSite(p).then(ok=>{ if(ok) toast("confirm the claim email in the tab (it is copied)"); });
@@ -672,6 +695,7 @@ function renderRows(){
       else toast("nothing to pull yet");
     });
     el.appendChild(btn);
+    el.addEventListener("click", e => { if(e.target.closest("button")) return; openPack(p); });
     list.appendChild(el);
     ROWS[p.s] = {
       setProg(v){ const pr=el.querySelector(".prog"); pr.hidden=false; pr.querySelector("i").style.width=Math.round(v*100)+"%"; },
@@ -679,6 +703,45 @@ function renderRows(){
     };
   });
 }
+function openStorePage(p){ window.open("https://gumroad.com/l/"+p.s, "_blank"); }
+let PSPACK=null;
+function closePack(){ document.body.classList.remove("psheet"); PSPACK=null; }
+function openPack(p){
+  PSPACK = p;
+  $("#psCover").src = COVERS[p.s] || "";
+  $("#psName").textContent = p.n;
+  $("#psMeta").textContent = bname(p.b) + (p.by ? " \u00b7 " + fmtSize(p.by) : "");
+  $("#psActions").innerHTML = ""; $("#psHint").hidden = true; $("#psHint").textContent = "";
+  const st = packState(p), src = srcOf(p);
+  const mk = (label, fn, dis, alt) => { const b = document.createElement("button");
+    b.className = "pact" + (alt ? " alt" : ""); b.textContent = label; if(dis) b.disabled = true;
+    b.addEventListener("click", fn); $("#psActions").appendChild(b); };
+  const inQ = !!QSET[p.s] || (CUR && CUR.s === p.s) || (SITE_WAIT && SITE_WAIT.s === p.s);
+  if(inQ) mk("queued", closePack, true);
+  else if(st==="pushed") mk("in drive", closePack, true);
+  else if(st==="dled") mk("on phone", closePack, true);
+  else if(src && src.kind==="copy"){
+    mk(SET.dest==="drive" ? "push to drive" : "save to phone", () => { enqueue(p); closePack(); });
+  } else if(src && src.kind==="site"){
+    mk("pull from the site", () => openSite(p));
+    mk("copy the claim email", () =>
+      navigator.clipboard.writeText(CLAIM_EMAIL).then(() => toast("claim email copied")).catch(() => {}), false, true);
+    $("#psHint").textContent = "the tab asks for the claim email; it is copied for you. confirm once, then tap download there. the zip lands in your downloads.";
+    $("#psHint").hidden = false;
+  } else if(st==="none"){
+    mk("claim it", () => openStorePage(p));
+    $("#psHint").textContent = "not claimed yet. the product page opens; claim it there and it shows up claimed here.";
+    $("#psHint").hidden = false;
+  } else {
+    mk("nothing to fetch yet", closePack, true);
+    $("#psHint").textContent = "no claim link and no store copy yet. it pulls once the store-copy sweep lands.";
+    $("#psHint").hidden = false;
+  }
+  mk("open the product page", () => openStorePage(p), false, true);
+  document.body.classList.add("psheet");
+}
+$("#psDone").addEventListener("click", closePack);
+
 function refreshSummary(){
   if(!DB) return;
   const claimed = DB.filter(p=>p.st===1).length, pulled = DB.filter(p=>p.st===2).length;
@@ -692,7 +755,7 @@ function refreshSummary(){
 
 /* ---- settings ---- */
 $("#settingsBtn").addEventListener("click", ()=>document.body.classList.add("sheet"));
-$("#backdrop").addEventListener("click", ()=>document.body.classList.remove("sheet"));
+$("#backdrop").addEventListener("click", ()=>document.body.classList.remove("sheet","psheet"));
 $("#shDone").addEventListener("click", ()=>document.body.classList.remove("sheet"));
 function applySettingsUi(){
   $("#segDrive").classList.toggle("on", SET.dest==="drive");
