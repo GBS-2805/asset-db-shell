@@ -264,7 +264,7 @@ body.psheet #psheet{transform:translateY(0)}
   <div class="sh-title">settings<span id="shDone">done</span></div>
 <div class="setrow"><span>database<small>swap the db file the shell reads</small></span><button class="btn" id="swapDbBtn">open another db</button></div>
   <div class="setrow"><span id="folderLbl">drive folder</span><i id="folderVal">asset library / <b>&lt;brand&gt;</b> /</i></div>
-  <div class="setrow"><span>drive check<small id="drvsub">build dec8-16 &middot; runs on open, on packs, when you come back, every 10s</small></span><i id="drvval">&mdash;</i></div>
+  <div class="setrow"><span>drive check<small id="drvsub">build dec8-17 &middot; runs on open, on packs, when you come back, every 10s</small></span><i id="drvval">&mdash;</i></div>
   <div class="setrow"><span>auto-fetch unpushed<small>follows the auto switch on each brand card</small></span>
     <span class="switch"><input type="checkbox" id="autoFetch"><i></i></span></div>
   <div class="setrow"><span>auto-push new claims<small>claimed packs with a store copy queue on their own, any brand</small></span>
@@ -765,9 +765,11 @@ async function mergeDrops(){
         const tok = m ? m[1] : d.cl;
         const p = DB.find(x=>x.s===d.s);
         if(p){ if(!p.cl && tok){ p.cl=tok; linked++; if(ROWS[p.s]) ROWS[p.s].refresh(); } return; }
-        const key = (d.b||"z\u00fc li").trim().toLowerCase().replace(/\s+/g," ").normalize("NFC");
-        const bmap = {}; DB.forEach(q=>{ const qb=(q.b||"other"); bmap[qb.trim().toLowerCase().replace(/\s+/g," ").normalize("NFC")] = qb; });
-        DB.push({s:d.s, b:bmap[key]||(d.b||"z\u00fc li").trim().replace(/\s+/g," ").normalize("NFC"), n:d.n||d.s, st:0, cl:tok});
+        const bIn = (d.b||"zuli").trim(), lk = bIn.toLowerCase();
+        const dbmap = {}; DB.forEach(q=>{ const qb=(q.b||"other"); dbmap[qb.toLowerCase()] = qb; });
+        let b = dbmap[lk];
+        if(!b){ try{ Object.entries(BN||{}).forEach(([k,v])=>{ if(!b && String(v).toLowerCase()===lk) b = k; }); }catch(e){} }
+        DB.push({s:d.s, b:b||bIn, n:d.n||d.s, st:0, cl:tok});
         added++;
       });
       if(added||linked){
