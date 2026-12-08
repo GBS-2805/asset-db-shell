@@ -263,7 +263,7 @@ body.psheet #psheet{transform:translateY(0)}
 <div id="sheet">
   <div class="sh-title">settings<span id="shDone">done</span></div>
 <div class="setrow"><span id="folderLbl">drive folder</span><i id="folderVal">asset library / <b>&lt;brand&gt;</b> /</i></div>
-  <div class="setrow"><span>drive check<small id="drvsub">build dec8-7 &middot; runs on open, on packs, every 20s</small></span><i id="drvval">&mdash;</i></div>
+  <div class="setrow"><span>drive check<small id="drvsub">build dec8-8 &middot; runs on open, on packs, when you come back, every 10s</small></span><i id="drvval">&mdash;</i></div>
   <div class="setrow"><span>auto-fetch unpushed<small>follows the auto switch on each brand card</small></span>
     <span class="switch"><input type="checkbox" id="autoFetch"><i></i></span></div>
   <div class="setrow"><span>auto-push new claims<small>claimed packs with a store copy queue on their own, any brand</small></span>
@@ -779,7 +779,8 @@ function clearAuth(){
   $("#connectBtn").hidden = false;
 }
 $("#connectBtn").addEventListener("click", connect);
-setInterval(()=>{ if(!document.hidden && TOKEN) verifyDrive(); }, 20000);
+setInterval(()=>{ if(!document.hidden && TOKEN) verifyDrive(); }, 10000);
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && TOKEN) verifyDrive(); });
 $("#authChip").addEventListener("click", () => { if(!$("#authChip").classList.contains("on")) connect(); });
 async function connect(){
   if(!initFb()) return;
@@ -900,7 +901,7 @@ async function verifyDrive(force){
         if(!(rec.filed && rec.filed.length)){ DRIVE_LAST.kept.push((rec.n||sid)+": on drive"); return false; }
         return true;
       }
-      const fresh = rec.at && (Date.now()-rec.at<45000);
+      const fresh = rec.at && (Date.now()-rec.at<20000);
       if(fresh && !rec.ab){ rec.ab=1; DRIVE_LAST.kept.push((rec.n||sid)+": just pushed, rechecking"); savePushed(); return false; }
       delete PUSHED[sid]; cleared++; return false;
     });
