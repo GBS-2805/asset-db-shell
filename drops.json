@@ -1,14 +1,4 @@
 {
-  "updated": "2026-12-08T18:51:00Z",
-  "drops": [
-    {
-      "id": "test-store-1",
-      "s": "test-store-1",
-      "b": "zuli",
-      "n": "store copy test",
-      "st": 1,
-      "cl": "https://gumroad.com/l/test-store-1",
-      "ts": "2026-12-08"
-    }
-  ]
+  "updated": "2026-12-08T19:00:00Z",
+  "drops": []
 }
