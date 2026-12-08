@@ -264,7 +264,7 @@ body.psheet #psheet{transform:translateY(0)}
   <div class="sh-title">settings<span id="shDone">done</span></div>
 <div class="setrow"><span>database<small>swap the db file the shell reads</small></span><button class="btn" id="swapDbBtn">open another db</button></div>
   <div class="setrow"><span id="folderLbl">drive folder</span><i id="folderVal">asset library / <b>&lt;brand&gt;</b> /</i></div>
-  <div class="setrow"><span>drive check<small id="drvsub">build dec8-12 &middot; runs on open, on packs, when you come back, every 10s</small></span><i id="drvval">&mdash;</i></div>
+  <div class="setrow"><span>drive check<small id="drvsub">build dec8-13 &middot; runs on open, on packs, when you come back, every 10s</small></span><i id="drvval">&mdash;</i></div>
   <div class="setrow"><span>auto-fetch unpushed<small>follows the auto switch on each brand card</small></span>
     <span class="switch"><input type="checkbox" id="autoFetch"><i></i></span></div>
   <div class="setrow"><span>auto-push new claims<small>claimed packs with a store copy queue on their own, any brand</small></span>
@@ -286,7 +286,7 @@ body.psheet #psheet{transform:translateY(0)}
 "use strict";
 const FIREBASE_CONFIG = {apiKey:"AIzaSyCQhsrU0K9AoahkZm0o7HZmlh51-tjQ2xE",authDomain:"asset-db-drive.firebaseapp.com",projectId:"asset-db-drive",storageBucket:"asset-db-drive.firebasestorage.app",messagingSenderId:"709006175441",appId:"1:709006175441:web:ab48ad6f7c773fc322e9f0"};
 const STORE_INDEX_URL = (typeof __STORE_INDEX_URL__ !== "undefined") ? __STORE_INDEX_URL__ : "https://raw.githubusercontent.com/GBS-2805/ds-assets/main/store-index.json";
-const DROPS_URL = "https://raw.githubusercontent.com/GBS-2805/asset-db-shell/main/drops.json";
+const DROPS_URL = "https://raw.githubusercontent.com/GBS-2805/asset-db-shell/master/drops.json";
 let DROPS_LAST=0, DROPS_BUSY=false;
 const DRIVE_FOLDER = "asset library";
 const BRAND_NAMES = {zuli:"züli",designsyndrome:"design syndrome",sickagain:"sick again",illkarah:"ILLKARAH",lallemand:"lallemand",grapxly:"grapxly",artmoreink:"artmoreink",jmmd:"jammed.",dzngio:"GIO"};
