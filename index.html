@@ -264,7 +264,7 @@ body.psheet #psheet{transform:translateY(0)}
   <div class="sh-title">settings<span id="shDone">done</span></div>
 <div class="setrow"><span>database<small>swap the db file the shell reads</small></span><button class="btn" id="swapDbBtn">open another db</button></div>
   <div class="setrow"><span id="folderLbl">drive folder</span><i id="folderVal">asset library / <b>&lt;brand&gt;</b> /</i></div>
-  <div class="setrow"><span>drive check<small id="drvsub">build dec8-18 &middot; runs on open, on packs, when you come back, every 10s</small></span><i id="drvval">&mdash;</i></div>
+  <div class="setrow"><span>drive check<small id="drvsub">build dec8-19 &middot; runs on open, on packs, when you come back, every 10s</small></span><i id="drvval">&mdash;</i></div>
   <div class="setrow"><span>auto-fetch unpushed<small>follows the auto switch on each brand card</small></span>
     <span class="switch"><input type="checkbox" id="autoFetch"><i></i></span></div>
   <div class="setrow"><span>auto-push new claims<small>claimed packs with a store copy queue on their own, any brand</small></span>
@@ -294,8 +294,8 @@ const bname = b => BRAND_NAMES[b] || b || "other";
 const CLAIM_EMAIL = "alfredglezespitia@fo.wajo.ai";
 function clUrl(p){ return p.cl && p.cl.indexOf("http")===0 ? p.cl : "https://gumroad.com/d/"+p.cl; }
 function srcOf(p){
-  if(p.cl) return {kind:"site", url:clUrl(p)};
   if(INDEX && INDEX[p.s]) return {kind:"copy", url:INDEX[p.s]};
+  if(p.cl) return {kind:"site", url:clUrl(p)};
   return null;
 }
 async function openSite(p){
