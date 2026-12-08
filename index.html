@@ -505,6 +505,11 @@ async function connect(){
     const res = await firebase.auth().signInWithPopup(prov);
     setAuth(res.credential.accessToken, res.user.email);
     toast("drive connected");
+    api("drive/v3/files?pageSize=1&fields=files(id)").then(async r=>{
+      if(r.ok){ toast("drive file access ok"); return; }
+      const j = await r.json().catch(()=>({})); const why = driveWhy(j);
+      toast(r.status===403 ? "drive connected but file access refused: "+why : "drive check failed ("+r.status+(why?": "+why:"")+")");
+    }).catch(()=>{});
     refreshSummary(); updateBrandStats();
     sweep(); pump();
   }catch(err){
@@ -524,17 +529,30 @@ async function api(path, opt){
     throw new Error("drive session expired, connect again"); }
   return r;
 }
+const FOLDERS={};
+function driveWhy(j){
+  if(!j || !j.error) return "";
+  const e=j.error, rs=(e.errors&&e.errors[0]&&e.errors[0].reason)||"";
+  return (rs?rs+": ":"")+String(e.message||"").slice(0,120);
+}
 async function ensureFolder(name, parent){
+  const key=(parent||"root")+"/"+name;
+  if(FOLDERS[key]) return FOLDERS[key];
   let q = "name='"+name.replace(/'/g,"\\'")+"' and mimeType='application/vnd.google-apps.folder' and trashed=false";
   if(parent) q += " and '"+parent+"' in parents";
   const r = await api("drive/v3/files?q="+encodeURIComponent(q)+"&fields=files(id)&pageSize=1");
-  const j = await r.json();
-  if(j.files && j.files.length) return j.files[0].id;
+  const j = await r.json().catch(()=>({}));
+  if(j.files && j.files.length){ FOLDERS[key]=j.files[0].id; return j.files[0].id; }
   const cr = await api("drive/v3/files?fields=id", {method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify({name, mimeType:"application/vnd.google-apps.folder", parents: parent?[parent]:undefined})});
-  const nid = (await cr.json()).id;
-  if(!nid) throw new Error("could not create the "+name+" folder (status "+cr.status+")");
-  return nid;
+  const cj = await cr.json().catch(()=>({}));
+  if(!cj.id){
+    const why = driveWhy(cj);
+    if(cr.status===403 && /insufficient|appNotAuthorized/i.test(why))
+      throw new Error("drive access refused: tap connect and allow the drive file scope ("+why+")");
+    throw new Error("could not create the "+name+" folder (status "+cr.status+(why?": "+why:"")+")");
+  }
+  FOLDERS[key]=cj.id; return cj.id;
 }
 async function pushPack(p, onProg){
   const src = (INDEX||{})[p.s];
