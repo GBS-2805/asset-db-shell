@@ -839,25 +839,31 @@ async function ensureFolder(name, parent){
 let DRIVE_CHECKED=0, SWEEP_BUSY=false;
 async function verifyDrive(force){
   if(!TOKEN || !DB) return;
+  if(TOKEN_EXP && Date.now()>TOKEN_EXP){ clearAuth(); $("#authChip").textContent="drive not connected"; $("#authChip").hidden=false; return; }
   if(TOKEN_EXP && Date.now()+60000>TOKEN_EXP) return;
   if(SWEEP_BUSY) return;
   SWEEP_BUSY = true; DRIVE_CHECKED = Date.now();
+  const wd = setTimeout(()=>{ SWEEP_BUSY=false; }, 25000);
   const norm = j => { const s=new Set(), n=new Set();
     (j.files||[]).forEach(f=>{ if(f.mimeType==="application/vnd.google-apps.folder"){ s.add(f.id); return; } s.add(f.id); n.add(f.name); });
     return [s,n]; };
   try{
     const qr = await api("drive/v3/files?q="+encodeURIComponent("name='asset library' and mimeType='application/vnd.google-apps.folder' and trashed=false")+"&fields=files(id)&pageSize=5");
+    if(!qr.ok) return;
     const qj = await qr.json().catch(()=>({}));
     let present=new Set(), names=new Set();
     const rootId = qj.files && qj.files.length ? qj.files[0].id : null;
     if(rootId){
       const fr = await api("drive/v3/files?q="+encodeURIComponent("'"+rootId+"' in parents and trashed=false")+"&fields=files(id,name,mimeType)&pageSize=200");
+      if(!fr.ok) return;
       const [s1,n1] = norm(await fr.json().catch(()=>({})));
       s1.forEach(x=>present.add(x)); n1.forEach(x=>names.add(x));
       const cr = await api("drive/v3/files?q="+encodeURIComponent("'"+rootId+"' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false")+"&fields=files(id)&pageSize=50");
+      if(!cr.ok) return;
       const cj = await cr.json().catch(()=>({}));
       for(const k of (cj.files||[])){
         const sr = await api("drive/v3/files?q="+encodeURIComponent("'"+k.id+"' in parents and trashed=false")+"&fields=files(id,name)&pageSize=200");
+        if(!sr.ok) return;
         const [s2,n2] = norm(await sr.json().catch(()=>({})));
         s2.forEach(x=>present.add(x)); n2.forEach(x=>names.add(x));
       }
@@ -886,6 +892,7 @@ async function verifyDrive(force){
       if((CUR && CUR.s===sid) || QSET[sid]) return false;
       if(rec.at && Date.now()-rec.at<90000) return false;
       if(!present.has(rec.id) && !(rec.n && names.has(rec.n))){ delete PUSHED[sid]; cleared++; return false; }
+      if(!(rec.filed && rec.filed.length)) return false;
       return true;
     });
     // folder still present but emptied out (files deleted one by one) counts as gone too
@@ -894,13 +901,14 @@ async function verifyDrive(force){
         try{
           const r=await api("drive/v3/files?q="+encodeURIComponent("'"+PUSHED[sid].id+"' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder'")+"&fields=files(id)&pageSize=1");
           const j=await r.json().catch(()=>({}));
-          if(!j.files || !j.files.length){ delete PUSHED[sid]; cleared++; }
+          const gone = r.status===404 || (r.ok && (!j.files || !j.files.length));
+          if(gone){ delete PUSHED[sid]; cleared++; }
         }catch(e){}
       }));
     }
     if(cleared){ savePushed(); renderRows(); updateBrandStats();
       toast("drive check: "+cleared+" zip"+(cleared===1?"":"s")+" gone from drive, can push again"); }
-  }catch(e){}finally{ SWEEP_BUSY=false; }
+  }catch(e){}finally{ clearTimeout(wd); SWEEP_BUSY=false; }
 }
 async function pushPack(p, onProg){
   let resume = (RESUME && RESUME.s===p.s) ? RESUME : null;
