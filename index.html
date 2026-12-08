@@ -422,6 +422,16 @@ function initFb(){
   try{ firebase.initializeApp(FIREBASE_CONFIG); fbReady=true; return true; }
   catch(e){ toast("shell config broken"); return false; }
 }
+function setAuth(tok, email, exp){
+  TOKEN = tok; TOKEN_USER = email;
+  try{ localStorage.setItem("adbpush.auth", JSON.stringify({t:tok, u:email, exp: exp || Date.now()+55*60*1000})); }catch(e){}
+  $("#authChip").textContent = email; $("#authChip").hidden = false; $("#authChip").classList.add("on");
+}
+function clearAuth(){
+  TOKEN = null; TOKEN_USER = null;
+  try{ localStorage.removeItem("adbpush.auth"); }catch(e){}
+  $("#authChip").classList.remove("on");
+}
 $("#connectBtn").addEventListener("click", connect);
 async function connect(){
   if(!initFb()) return;
@@ -429,8 +439,7 @@ async function connect(){
   prov.addScope("https://www.googleapis.com/auth/drive.file");
   try{
     const res = await firebase.auth().signInWithPopup(prov);
-    TOKEN = res.credential.accessToken; TOKEN_USER = res.user.email;
-    $("#authChip").textContent = TOKEN_USER; $("#authChip").hidden = false; $("#authChip").classList.add("on");
+    setAuth(res.credential.accessToken, res.user.email);
     toast("drive connected");
     refreshSummary(); updateBrandStats();
     sweep(); pump();
@@ -447,8 +456,8 @@ async function connect(){
 async function api(path, opt){
   opt = opt||{}; opt.headers = Object.assign({"Authorization":"Bearer "+TOKEN}, opt.headers||{});
   const r = await fetch("https://www.googleapis.com/"+path, opt);
-  if(r.status===401){ TOKEN=null; $("#authChip").textContent="drive not connected"; $("#authChip").hidden=false;
-    $("#authChip").classList.remove("on"); throw new Error("drive session expired, connect again"); }
+  if(r.status===401){ clearAuth(); $("#authChip").textContent="drive not connected"; $("#authChip").hidden=false;
+    throw new Error("drive session expired, connect again"); }
   return r;
 }
 async function ensureFolder(name, parent){
@@ -703,6 +712,23 @@ $("#autoPush").addEventListener("change", e=>{ SET.autoPush=e.target.checked; sa
 applySettingsUi();
 
 (async ()=>{
+  if(initFb()){
+    try{
+      const rr = await firebase.auth().getRedirectResult();
+      if(rr && rr.credential && rr.credential.accessToken && rr.user) setAuth(rr.credential.accessToken, rr.user.email);
+    }catch(e){}
+    if(!TOKEN){
+      try{
+        const rec = JSON.parse(localStorage.getItem("adbpush.auth")||"null");
+        if(rec && rec.t && rec.u && rec.exp > Date.now()) setAuth(rec.t, rec.u, rec.exp);
+      }catch(e){}
+    }
+    firebase.auth().onAuthStateChanged(u => {
+      if(!TOKEN && u){
+        $("#authChip").textContent = "reconnect drive"; $("#authChip").hidden = false;
+      }
+    });
+  }
   await loadIndex();
   try{
     const saved = await idbGet("db");
