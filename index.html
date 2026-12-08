@@ -264,7 +264,7 @@ body.psheet #psheet{transform:translateY(0)}
   <div class="sh-title">settings<span id="shDone">done</span></div>
 <div class="setrow"><span>database<small>swap the db file the shell reads</small></span><button class="btn" id="swapDbBtn">open another db</button></div>
   <div class="setrow"><span id="folderLbl">drive folder</span><i id="folderVal">asset library / <b>&lt;brand&gt;</b> /</i></div>
-  <div class="setrow"><span>drive check<small id="drvsub">build dec8-15 &middot; runs on open, on packs, when you come back, every 10s</small></span><i id="drvval">&mdash;</i></div>
+  <div class="setrow"><span>drive check<small id="drvsub">build dec8-16 &middot; runs on open, on packs, when you come back, every 10s</small></span><i id="drvval">&mdash;</i></div>
   <div class="setrow"><span>auto-fetch unpushed<small>follows the auto switch on each brand card</small></span>
     <span class="switch"><input type="checkbox" id="autoFetch"><i></i></span></div>
   <div class="setrow"><span>auto-push new claims<small>claimed packs with a store copy queue on their own, any brand</small></span>
@@ -755,7 +755,7 @@ async function mergeDrops(){
   if(!DB || DROPS_BUSY || Date.now()-DROPS_LAST < 60000) return;
   DROPS_BUSY=true; DROPS_LAST=Date.now();
   try{
-    const r = await fetch(DROPS_URL, {cache:"no-store"});
+    const r = await fetch(DROPS_URL+"?t="+Date.now(), {cache:"no-store"});
     if(r.ok){
       const j = await r.json();
       let added=0, linked=0;
