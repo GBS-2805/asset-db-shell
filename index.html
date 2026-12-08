@@ -211,7 +211,7 @@ body.sheet #sheet{transform:translateY(0)}
   <div class="setrow"><span>auto-push new claims<small>claimed packs with a store copy queue on their own, any brand</small></span>
     <span class="switch"><input type="checkbox" id="autoPush"><i></i></span></div>
   <div class="sh-label">fetch source</div>
-  <div class="src">each pack&rsquo;s store copy link, streamed at push time, nothing cached. packs without a store copy wait.</div>
+  <div class="src">a pack&rsquo;s claim link straight from the site when it has one, its store copy otherwise. site links pull to this phone (the claim email is copied for you, confirm it in the tab); drive pushes stream store copies.</div>
 </div>
 <div id="toast"></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -223,6 +223,18 @@ const STORE_INDEX_URL = (typeof __STORE_INDEX_URL__ !== "undefined") ? __STORE_I
 const DRIVE_FOLDER = "asset library";
 const BRAND_NAMES = {zuli:"züli",designsyndrome:"design syndrome",sickagain:"sick again",illkarah:"ILLKARAH",lallemand:"lallemand",grapxly:"grapxly",artmoreink:"artmoreink",jmmd:"jammed.",dzngio:"GIO"};
 const bname = b => BRAND_NAMES[b] || b || "other";
+const CLAIM_EMAIL = "alfredglezespitia@fo.wajo.ai";
+function srcOf(p){
+  if(p.cl) return {kind:"site", url:"https://gumroad.com/d/"+p.cl};
+  if(INDEX && INDEX[p.s]) return {kind:"copy", url:INDEX[p.s]};
+  return null;
+}
+async function openSite(p){
+  try{ await navigator.clipboard.writeText(CLAIM_EMAIL); }catch(e){}
+  const w = window.open("https://gumroad.com/d/"+p.cl, "_blank");
+  if(!w) toast("the tab was blocked, allow pop-ups for this site");
+  return !!w;
+}
 const $ = s => document.querySelector(s);
 let DB=null, COVERS={}, TOKEN=null, TOKEN_USER=null, INDEX=null, FILTER="todo", BRAND_FILTER=null;
 let PUSHED = {}, DLED = {}, SET = {dest:"drive", autoFetch:false, autoPush:false, brandAuto:{}};
@@ -237,7 +249,7 @@ function toast(msg, ms=2600){ const t=$("#toast"); t.textContent=msg; t.classLis
   clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"), ms); }
 
 /* ---- queue ---- */
-let QUEUE=[], QSET={}, PAUSED=false, RUNNING=false, CUR=null, CURPROG=0;
+let QUEUE=[], QSET={}, PAUSED=false, RUNNING=false, CUR=null, CURPROG=0, SITE_WAIT=null;
 function packState(p){
   if(PUSHED[p.s]) return "pushed";
   if(DLED[p.s]) return "dled";
@@ -249,7 +261,9 @@ function enqueue(p){
   if(!p || QSET[p.s]) return false;
   const st = packState(p);
   if(st==="pushed" || st==="dled") return false;
-  if(!(INDEX && INDEX[p.s])) return false;
+  const src = srcOf(p);
+  if(!src) return false;
+  if(SET.dest==="drive" && src.kind==="site") return false;
   QSET[p.s]=1; QUEUE.push(p); updateQueueUi(); pump();
   return true;
 }
@@ -261,24 +275,44 @@ function sweep(){
 }
 function updateQueueUi(){
   const chip=$("#qchip"), bar=$("#qbar");
-  const total = QUEUE.length + (CUR?1:0);
+  const total = QUEUE.length + (CUR?1:0) + (SITE_WAIT?1:0);
   if(total){ chip.hidden=false; chip.innerHTML="queue &middot; "+total;
     bar.hidden=false;
     $("#qNum").textContent = total+" pack"+(total===1?"":"s");
-    const show = CUR || QUEUE[0];
-    $("#qWhat").textContent = show ? bname(show.b)+" \u00b7 "+show.n : "";
-    $("#qPause").textContent = PAUSED ? "resume" : "pause";
+    if(SITE_WAIT){
+      $("#qWhat").textContent = "tap to open \u00b7 "+bname(SITE_WAIT.b)+" \u00b7 "+SITE_WAIT.n;
+      $("#qPause").textContent = "skip";
+    } else {
+      const show = CUR || QUEUE[0];
+      $("#qWhat").textContent = show ? bname(show.b)+" \u00b7 "+show.n : "";
+      $("#qPause").textContent = PAUSED ? "resume" : "pause";
+    }
     $("#qTrack").style.width = CUR ? Math.round(CURPROG*100)+"%" : "0%";
   } else { chip.hidden=true; bar.hidden=true; }
 }
-$("#qPause").addEventListener("click", ()=>{ PAUSED=!PAUSED; updateQueueUi();
+$("#qPause").addEventListener("click", ()=>{
+  if(SITE_WAIT){ SITE_WAIT=null; CUR=null; PAUSED=false; updateQueueUi(); if(DB) renderRows(); pump(); toast("skipped"); return; }
+  PAUSED=!PAUSED; updateQueueUi();
   if(!PAUSED) pump(); });
+$("#qWhat").addEventListener("click", async ()=>{
+  if(!SITE_WAIT) return;
+  const p = SITE_WAIT; SITE_WAIT=null; CUR=null;
+  const ok = await openSite(p);
+  if(ok) toast("confirm the email in the tab (it is copied), the zip lands on your phone");
+  PAUSED=false; updateQueueUi(); if(DB) renderRows(); pump();
+});
 async function pump(){
   if(RUNNING || PAUSED) return;
   RUNNING = true;
   while(QUEUE.length && !PAUSED){
     CUR = QUEUE.shift(); delete QSET[CUR.s]; CURPROG=0; updateQueueUi();
     const row = ROWS[CUR.s];
+    const qsrc = srcOf(CUR);
+    if(qsrc && qsrc.kind==="site"){
+      SITE_WAIT = CUR; CUR = null; PAUSED = true;
+      updateQueueUi(); if(DB) renderRows();
+      break;
+    }
     try{
       if(SET.dest==="drive"){
         const r = await pushPack(CUR, v=>{ CURPROG=v; updateQueueUi(); if(row) row.setProg(v); });
@@ -571,7 +605,8 @@ function renderRows(){
   });
   if(!rows.length){ list.innerHTML = '<p style="color:var(--dim);padding:8px 4px">nothing here.</p>'; return; }
   rows.forEach(p=>{
-    const st = packState(p), hasSrc = !!(INDEX&&INDEX[p.s]), inQ = !!QSET[p.s];
+    const st = packState(p), src = srcOf(p),
+      inQ = !!QSET[p.s] || (CUR&&CUR.s===p.s) || (SITE_WAIT&&SITE_WAIT.s===p.s);
     const el = document.createElement("div"); el.className="prow";
     el.innerHTML =
       '<img class="thumb" loading="lazy" alt="" src="'+(COVERS[p.s]||"")+'">'+
@@ -583,11 +618,22 @@ function renderRows(){
     el.querySelector(".meta small").textContent = bname(p.b)+(st==="pushed"?" \u00b7 "+new Date(PUSHED[p.s].at).toLocaleDateString(undefined,{month:"short",day:"numeric"}):"");
     const btn = document.createElement("button");
     btn.className="pq"+(inQ?" queued":"");
-    btn.textContent = inQ ? "queued" : (st==="pushed"||st==="dled") ? (st==="pushed"?"in drive":"on phone") : hasSrc ? "queue" : "no store copy";
-    if(inQ || st==="pushed" || st==="dled" || !hasSrc) btn.disabled = true;
+    if(inQ) btn.textContent = "queued";
+    else if(st==="pushed") btn.textContent = "in drive";
+    else if(st==="dled") btn.textContent = "on phone";
+    else if(src && src.kind==="copy") btn.textContent = SET.dest==="drive" ? "queue" : "to phone";
+    else if(src && src.kind==="site") btn.textContent = SET.dest==="phone" ? "from site" : "needs pull";
+    else btn.textContent = "needs pull";
+    if(inQ || st==="pushed" || st==="dled" || !src || (src.kind==="site" && SET.dest==="drive")) btn.disabled = true;
     btn.addEventListener("click", ()=>{
+      const s2 = srcOf(p);
+      if(s2 && s2.kind==="site" && SET.dest==="phone"){
+        openSite(p).then(ok=>{ if(ok) toast("confirm the claim email in the tab (it is copied)"); });
+        return;
+      }
       if(enqueue(p)){ btn.textContent="queued"; btn.classList.add("queued"); btn.disabled=true; }
-      else toast("nothing to queue (no store copy yet)");
+      else if(s2 && s2.kind==="site") toast("site links pull to the phone only; drive needs a store copy");
+      else toast("nothing to pull yet");
     });
     el.appendChild(btn);
     list.appendChild(el);
