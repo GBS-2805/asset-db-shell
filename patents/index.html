@@ -103,7 +103,7 @@ function renderList(items){
   var h="";
   for(var i=0;i<items.length;i++){
     var it=items[i],p=it.patent||{};
-    h+='<div class="row" data-i="'+i+'"><span class="num mono">'+esc(num(it.id))+'</span><span class="t">'+esc((p.title||"").trim())+'<div class="meta">'+esc((p.assignee||"").trim().slice(0,40))+(p.inventor?" &middot; "+esc(String(p.inventor).slice(0,30)):"")+'</div></span></div>';
+    h+='<div class="row" data-i="'+i+'"><span class="num mono">'+esc(num(it.id))+'</span><span class="t">'+esc((p.title||"").replace(/<\/?b>/g,"").trim())+'<div class="meta">'+esc((p.assignee||"").trim().slice(0,40))+(p.inventor?" &middot; "+esc(String(p.inventor).slice(0,30)):"")+'</div></span></div>';
   }
   var more=S.items.length<S.total?'<div class="pager"><button id="more">More results</button></div>':"";
   $("m").innerHTML=h+more;
