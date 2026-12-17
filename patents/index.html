@@ -180,7 +180,7 @@ function openFig(k){
   history.pushState({ov:1},"");
   if(im.complete&&im.naturalWidth)fit();
 }
-function fit(){var st=$("stage"),im=$("big");var sw=st.clientWidth,sh=st.clientHeight;var r=Math.min(sw/im.naturalWidth,sh/im.naturalHeight);z.s=r;z.x=(sw-im.naturalWidth*r)/2;z.y=(sh-im.naturalHeight*r)/2;apply()}
+function fit(){var st=$("stage"),im=$("big");var sw=st.clientWidth,sh=st.clientHeight;var r=Math.min(sw/im.naturalWidth,sh/im.naturalHeight);z.s=r;z.x=-im.naturalWidth*r/2;z.y=-im.naturalHeight*r/2;apply()}
 function hideOv(){$("ov").classList.remove("on");$("big").src=""}
 function closeOv(){hideOv();if(history.state&&history.state.ov)history.back()}
 $("close").addEventListener("click",closeOv);
