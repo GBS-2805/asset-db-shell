@@ -64,15 +64,20 @@ var S={q:"",page:0,items:[],cur:0,urls:[],pid:"",total:0};
 function $(i){return document.getElementById(i)}
 function toast(t){var e=$("toast");e.textContent=t;e.classList.add("on");setTimeout(function(){e.classList.remove("on")},1600)}
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+function timedFetch(u,opt,ms){opt=opt||{};var ctl=("AbortController" in window)?new AbortController():null;var t=null;if(ctl){t=setTimeout(function(){ctl.abort()},ms||20000);opt.signal=ctl.signal}return fetch(u,opt).then(function(r){if(t)clearTimeout(t);return r},function(e){if(t)clearTimeout(t);e=(e&&e.name==="AbortError")?new Error("timed out"):e;throw e})}
+function setStatus(t){$("m").innerHTML='<div class="status">'+t+'</div>'}
 
 /* relays: patents.google.com sends no CORS headers to other sites, so text goes through public relays; images load direct */
-function jinaHTML(u){return fetch("https://r.jina.ai/"+u,{headers:{"x-respond-with":"html"}}).then(function(r){if(!r.ok)throw new Error("relay "+r.status);return r.text()})}
-function jinaPlain(u){return fetch("https://r.jina.ai/"+u).then(function(r){if(!r.ok)throw new Error("relay "+r.status);return r.text()})}
-function rawProxy(u){return fetch("https://api.allorigins.win/raw?url="+encodeURIComponent(u)).then(function(r){if(!r.ok)throw new Error("relay "+r.status);return r.text()})}
-function codetabs(u){return fetch("https://api.codetabs.com/v1/proxy?quest="+encodeURIComponent(u)).then(function(r){if(!r.ok)throw new Error("relay "+r.status);return r.text()})}
-function relayHTML(u){var c=[jinaHTML,jinaPlain,rawProxy,codetabs],p=0;function go(){if(p>=c.length)return Promise.reject(new Error("no relay answered"));return c[p++](u).catch(go)}return go()}
+var TRIES=0;
+function note(t){setStatus(t+" (route "+TRIES+"/3, "+((Date.now()-T0)/1000|0)+"s)")}
+var T0=Date.now();
+function jinaHTML(u){TRIES=1;note("pulling");return timedFetch("https://r.jina.ai/"+u,{headers:{"x-respond-with":"html"}},25000).then(function(r){if(!r.ok)throw new Error("route 1 said "+r.status);return r.text()})}
+function jinaPlain(u){TRIES=1;note("searching");return timedFetch("https://r.jina.ai/"+u,{},20000).then(function(r){if(!r.ok)throw new Error("route 1 said "+r.status);return r.text()})}
+function rawProxy(u){TRIES=2;note("retrying");return timedFetch("https://api.allorigins.win/raw?url="+encodeURIComponent(u),{},15000).then(function(r){if(!r.ok)throw new Error("route 2 said "+r.status);return r.text()})}
+function codetabs(u){TRIES=3;note("retrying");return timedFetch("https://api.codetabs.com/v1/proxy?quest="+encodeURIComponent(u),{},15000).then(function(r){if(!r.ok)throw new Error("route 3 said "+r.status);return r.text()})}
+function relayHTML(u){T0=Date.now();var c=[jinaHTML,jinaPlain,rawProxy,codetabs],p=0;function go(e){if(p>=c.length)return Promise.reject(e||new Error("no route answered"));return c[p++](u).catch(go)}return go()}
 function tryJSON(t){var i=t.indexOf("{");if(i<0)throw new Error("no data");return JSON.parse(t.slice(i))}
-function relayJSON(u){var c=[jinaPlain,rawProxy,codetabs],p=0;function go(){if(p>=c.length)return Promise.reject(new Error("no relay answered"));return c[p++](u).then(tryJSON).catch(go)}return go()}
+function relayJSON(u){T0=Date.now();var c=[jinaPlain,rawProxy,codetabs],p=0;function go(){if(p>=c.length)return Promise.reject(new Error("no route answered"));return c[p++](u).then(tryJSON).catch(go)}return go()}
 
 function num(id){var m=id.match(/patent\/([^/]+)\//);return m?m[1]:id}
 function backBtn(){return '<a class="back" href="#" id="bk">&larr; back</a>'}
@@ -96,7 +101,7 @@ function load(q,page){
     S.items=page>0?S.items.concat(items):items;
     S.total=(j.results&&j.results.total_num_results)||0;
     renderList(S.items);
-  }).catch(function(e){$("m").innerHTML='<div class="empty">search failed: '+esc((e&&e.message)||e)+'</div>'})
+  }).catch(function(e){$("m").innerHTML='<div class="empty">search failed: '+esc((e&&e.message)||e)+' - tap Go to retry'+'</div>'})
 }
 function renderList(items){
   if(!items.length){$("m").innerHTML='<div class="empty">nothing found</div>';return}
@@ -136,7 +141,7 @@ function pullPatent(id,direct){
     bindBack();
     var fgs=document.querySelectorAll(".figs figure");
     for(var f=0;f<fgs.length;f++){fgs[f].addEventListener("click",function(){openFig(+this.getAttribute("data-k"))})}
-  }).catch(function(e){$("m").innerHTML=backBtn()+'<div class="empty">pull failed: '+esc((e&&e.message)||e)+'</div>';bindBack()})
+  }).catch(function(e){$("m").innerHTML=backBtn()+'<div class="empty">pull failed: '+esc((e&&e.message)||e)+' - tap Go to retry'+'</div>';bindBack()})
 }
 /* zoom viewer */
 var z={s:1,x:0,y:0,dist:0,px:0,py:0};
