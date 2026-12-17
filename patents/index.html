@@ -20,8 +20,7 @@ header{position:sticky;top:0;z-index:20;background:var(--paper);border-bottom:1.
 .search input::placeholder{color:var(--faint)}
 .search button{border:0;border-left:1.5px solid var(--rule);background:var(--ink);color:var(--paper);padding:0 16px;font-size:13px;letter-spacing:.12em;text-transform:uppercase;font-weight:700}
 main{padding:12px 14px calc(24px + env(safe-area-inset-bottom))}
-.row{display:flex;gap:12px;align-items:center;padding:12px 2px;border-bottom:1px solid rgba(23,19,16,.18);cursor:pointer}
-.row .thumb{width:56px;height:72px;object-fit:contain;flex:none;background:#fff;border:1px solid rgba(23,19,16,.22)}
+.row{display:flex;gap:12px;align-items:baseline;padding:12px 2px;border-bottom:1px solid rgba(23,19,16,.18);cursor:pointer}
 .row .num{font-size:11px;letter-spacing:.06em;min-width:86px;color:var(--ink);flex:none}
 .row .t{flex:1;font-size:14px;line-height:1.3}
 .row .meta{font-size:10px;color:var(--faint);letter-spacing:.08em;text-transform:uppercase;margin-top:3px}
@@ -109,8 +108,7 @@ function renderList(items){
   var h="";
   for(var i=0;i<items.length;i++){
     var it=items[i],p=it.patent||{};
-    var th=p.thumbnail?"https://patentimages.storage.googleapis.com/"+p.thumbnail:"";
-    h+='<div class="row" data-i="'+i+'">'+(th?'<img class="thumb" loading="lazy" src="'+th+'" onerror="this.style.display=\'none\'">':'')+'<span class="num mono">'+esc(num(it.id))+'</span><span class="t">'+esc((p.title||"").replace(/<\/?b>/g,"").trim())+'<div class="meta">'+esc((p.assignee||"").trim().slice(0,40))+(p.inventor?" &middot; "+esc(String(p.inventor).slice(0,30)):"")+'</div></span></div>';
+    h+='<div class="row" data-i="'+i+'"><span class="num mono">'+esc(num(it.id))+'</span><span class="t">'+esc((p.title||"").replace(/<\/?b>/g,"").trim())+'<div class="meta">'+esc((p.assignee||"").trim().slice(0,40))+(p.inventor?" &middot; "+esc(String(p.inventor).slice(0,30)):"")+'</div></span></div>';
   }
   var more=S.items.length<S.total?'<div class="pager"><button id="more">More results</button></div>':"";
   $("m").innerHTML=h+more;
