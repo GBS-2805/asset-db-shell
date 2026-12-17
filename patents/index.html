@@ -109,6 +109,7 @@ $("f").addEventListener("submit",function(ev){ev.preventDefault();var q=$("q").v
   load(q,0)});
 
 function load(q,page){
+  if(history.state&&history.state.sheets){S.navBack=true;history.back()}
   S.q=q;S.page=page;
   var skr='<div class="skelrow"><div class="skel" style="width:86px;height:14px"></div><div style="flex:1"><div class="skel" style="width:70%;height:14px;margin-bottom:8px"></div><div class="skel" style="width:40%;height:10px"></div></div></div>';var skh="";for(var s0=0;s0<6;s0++)skh+=skr;$("m").innerHTML=skh;
   var gb=$("go");if(gb){gb.disabled=true;gb.textContent="..."}
@@ -161,6 +162,7 @@ function pullPatent(id,direct){
     h+='</div>';
     $("m").innerHTML=h;
     bindBack();
+    history.pushState({sheets:1},"");
     var fgs=document.querySelectorAll(".figs figure");
     for(var f=0;f<fgs.length;f++){fgs[f].addEventListener("click",function(){openFig(+this.getAttribute("data-k"))})}
   }).catch(function(e){$("m").innerHTML=backBtn()+'<div class="empty">pull failed. check the connection and tap Go to retry.'+'</div>';bindBack()})
@@ -171,12 +173,23 @@ function apply(){var im=$("big");im.style.transform="translate("+z.x+"px,"+z.y+"
 function openFig(k){
   S.cur=k;var u=S.urls[k];
   $("cap").textContent=S.pid+" fig "+String(k+1).padStart(2,"0");
-  var im=$("big");im.src=u;z={s:1,x:0,y:0,dist:0,px:0,py:0};
+  var im=$("big");z={s:1,x:0,y:0,dist:0,px:0,py:0};
   im.onload=function(){fit()};
+  im.src=u;
   $("ov").classList.add("on");
+  history.pushState({ov:1},"");
+  if(im.complete&&im.naturalWidth)fit();
 }
 function fit(){var st=$("stage"),im=$("big");var sw=st.clientWidth,sh=st.clientHeight;var r=Math.min(sw/im.naturalWidth,sh/im.naturalHeight);z.s=r;z.x=(sw-im.naturalWidth*r)/2;z.y=(sh-im.naturalHeight*r)/2;apply()}
-$("close").addEventListener("click",function(){$("ov").classList.remove("on");$("big").src=""});
+function hideOv(){$("ov").classList.remove("on");$("big").src=""}
+function closeOv(){hideOv();if(history.state&&history.state.ov)history.back()}
+$("close").addEventListener("click",closeOv);
+window.addEventListener("popstate",function(){var st=history.state||{};
+  if($("ov").classList.contains("on")){hideOv();return}
+  if(st.sheets)return;
+  if(S.pid){S.pid="";if(S.navBack){S.navBack=false}else{S.items.length?renderList(S.items):renderLanding()}}
+});
+window.addEventListener("resize",function(){if($("ov").classList.contains("on")&&$("big").naturalWidth)fit()});
 var st=$("stage");
 st.addEventListener("touchstart",function(e){if(e.touches.length===2){var a=e.touches[0],b=e.touches[1];z.dist=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)}else if(e.touches.length===1){z.px=e.touches[0].clientX;z.py=e.touches[0].clientY}},{passive:true});
 st.addEventListener("touchmove",function(e){e.preventDefault();
