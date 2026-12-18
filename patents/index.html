@@ -46,7 +46,9 @@ main{padding:12px 14px calc(24px + env(safe-area-inset-bottom))}
 .hint{color:#8a8377;font-size:10px;letter-spacing:.12em;text-transform:uppercase;text-align:center;padding:0 0 calc(10px + env(safe-area-inset-bottom))}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--paper);font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:9px 16px;border-radius:999px;opacity:0;transition:opacity .25s;z-index:80;pointer-events:none}
 .toast.on{opacity:1}
-.pager{display:flex;gap:10px;justify-content:center;margin:14px 0 4px}
+.pager{display:flex;gap:10px;justify-content:center;align-items:center;margin:14px 0 4px}
+.pgoff{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);opacity:.45;padding:9px 12px}
+.pgnum{font-size:11px;letter-spacing:.08em;color:var(--faint);font-variant-numeric:tabular-nums;padding:0 4px;white-space:nowrap}
 .pager button{border:1.5px solid var(--rule);background:var(--card);border-radius:8px;padding:9px 16px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:700}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button:active{opacity:.75}
@@ -144,9 +146,9 @@ function load(q,page){addHist(q);
     for(var i=0;i<cl.length;i++){var rs=cl[i].result||[];for(var k=0;k<rs.length;k++){var it=rs[k];if(it&&it.id&&it.id.indexOf("patent/")===0)out.push(it)}}
     var seen={},items=[];
     for(var i2=0;i2<out.length;i2++){var id=out[i2].id;if(!seen[id]){seen[id]=1;items.push(out[i2])}}
-    S.items=page>0?S.items.concat(items):items;
+    S.items=items;if(items.length)S.rows=items.length;
     S.total=(j.results&&j.results.total_num_results)||0;
-    renderList(S.items);goReset();
+    renderList(S.items);window.scrollTo(0,0);goReset();
   }).catch(function(e){goReset();$("m").innerHTML='<div class="empty">search failed. check the connection and tap Go to retry.</div>'})
 }
 function renderList(items){
@@ -157,12 +159,18 @@ function renderList(items){
     var th=p.thumbnail?"https://patentimages.storage.googleapis.com/"+p.thumbnail:"";
     h+='<div class="row" data-i="'+i+'">'+(th?'<img class="thumb" loading="lazy" src="'+th+'" onerror="this.style.display=\'none\'">':'<span class="thumb" aria-hidden="true"></span>')+'<span class="num mono">'+esc(num(it.id))+'</span><span class="t">'+esc((p.title||"").replace(/<\/?b>/g,"").trim())+'<div class="meta">'+esc((p.assignee||"").trim().slice(0,40))+(p.inventor?" &middot; "+esc(String(p.inventor).slice(0,30)):"")+'</div></span></div>';
   }
-  var more=S.items.length<S.total?'<div class="pager"><button id="more">More results</button></div>':"";
-  $("m").innerHTML=h+more;
+  var rows=S.rows||10,pages=S.total?Math.ceil(S.total/rows):0,nav="";
+  if(pages>1){
+    var prev=S.page>0?'<button id="pv">&larr; Prev</button>':'<span class="pgoff">&larr; Prev</span>';
+    var nx=(S.items.length<S.total&&S.page<pages-1)?'<button id="nx">Next &rarr;</button>':'<span class="pgoff">Next &rarr;</span>';
+    nav='<div class="pager">'+prev+'<span class="pgnum mono" aria-current="page">page '+(S.page+1)+' of '+pages.toLocaleString()+'</span>'+nx+'</div>';
+  }
+  $("m").innerHTML=h+nav;
   $("count").textContent=S.total?S.total.toLocaleString()+" results":"";
   var rows=document.querySelectorAll(".row");
   for(var r=0;r<rows.length;r++){rows[r].addEventListener("click",function(){openPatent(+this.getAttribute("data-i"))})}
-  if($("more"))$("more").addEventListener("click",function(){load(S.q,S.page+1)});
+  if($("pv"))$("pv").addEventListener("click",function(){load(S.q,S.page-1)});
+  if($("nx"))$("nx").addEventListener("click",function(){load(S.q,S.page+1)});
 }
 function openById(bare){
   var id=/^[A-Z]{2}/.test(bare)?bare:"US"+bare;
