@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pagination Styles</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f4f3f8; --card:#ffffff; --ink:#17131f; --muted:#8b8794;
+    --accent:#8b2fe0; --accent2:#c026d3; --line:#e7e4ee;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%}
+  body{
+    width:100%;min-height:100%;overflow-x:hidden;touch-action:manipulation;
+    background:radial-gradient(120% 90% at 20% 0%, #faf9fd 0%, var(--bg) 55%, #eeecf5 100%);
+    font-family:'Inter',system-ui,sans-serif;color:var(--ink);
+  }
+  .material-symbols-outlined{font-size:16px;line-height:1;color:#5f5a6b;user-select:none;pointer-events:none}
+  .material-symbols-outlined.accent{color:var(--accent)}
+  .head{padding:44px 18px 14px;text-align:center}
+  .chips{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+  .chip{font-size:9px;font-weight:600;color:#5f5a6b;background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 9px;display:flex;align-items:center;gap:4px;box-shadow:0 1px 2px rgba(23,19,31,.04)}
+  .chip .dot{width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));display:inline-block}
+  h1{font-size:24px;font-weight:800;letter-spacing:-0.02em}
+  h1 .st{background:linear-gradient(90deg,var(--accent) 0%,var(--accent2) 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{font-size:10.5px;color:var(--muted);margin-top:3px;font-weight:500}
+  .stack{padding:12px 14px 40px;display:flex;flex-direction:column;gap:11px}
+  .row{background:var(--card);border-radius:18px;min-height:55px;display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;box-shadow:0 1px 3px rgba(23,19,31,.05),0 0 0 1px rgba(23,19,31,.02)}
+  .badge{width:22px;height:22px;border-radius:50%;background:#f1eff6;border:1px solid var(--line);color:#6b6678;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+  .name{font-size:11.5px;font-weight:600;color:#3c3846;flex:none}
+  .grow{flex:1}
+  .ctrl{display:flex;align-items:center;gap:5px;flex:none}
+  button{background:none;border:0;font:inherit;color:inherit;padding:0;cursor:pointer}
+  .nums{display:flex;align-items:center;gap:5px}
+  .num{min-width:24px;height:24px;padding:0 5px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#6b6678;transition:background-color .12s ease,color .12s ease,border-color .12s ease,transform .1s ease}
+  button.num:active{transform:scale(.88)}
+  .num.on{background:var(--accent);color:#fff;font-weight:700}
+  .num.sq{border-radius:8px}
+  .num.pill{border-radius:999px}
+  .num.box{border:1px solid var(--line)}
+  .num.cur-border{border:2px solid var(--accent);color:var(--accent);font-weight:800}
+  .ell{color:#b6b1c2;font-size:11px;font-weight:700;letter-spacing:1px;user-select:none}
+  .dots{display:flex;align-items:center;gap:4px}
+  .dots .d{width:5px;height:5px;border-radius:50%;background:#cfcad9;transition:all .18s ease}
+  .dots .d.on{width:14px;border-radius:999px;background:var(--accent)}
+  .track{display:flex;flex-direction:column;align-items:center;gap:3px}
+  .track .nums{display:flex;justify-content:space-between;width:86px;font-size:10.5px;font-weight:600;color:#6b6678}
+  .track .nums .on{color:var(--accent);font-weight:800}
+  .track .rail{width:86px;height:3px;border-radius:999px;background:#e7e4ee;position:relative}
+  .track .rail i{position:absolute;top:-3.5px;left:0;width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px rgba(139,47,224,.18);transform:translateX(-50%);transition:left .18s ease}
+  .seg{display:flex;border-radius:999px;overflow:hidden;border:1px solid var(--line)}
+  .seg .s{min-width:26px;height:24px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#6b6678;background:#fff;transition:background-color .12s ease,color .12s ease,transform .1s ease}
+  .seg .s:active{transform:scale(.92)}
+  .seg .s.on{background:var(--accent);color:#fff;border-radius:8px}
+  .prog{display:flex;align-items:center;gap:8px}
+  .prog .bar{width:64px;height:4px;border-radius:999px;background-color:#e7e4ee;position:relative;overflow:hidden}
+  .prog .bar i{position:absolute;inset:0;width:60%;border-radius:999px;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .18s ease}
+  .prog .cnt{font-size:10.5px;font-weight:700;color:#3c3846;min-width:30px}
+  .prog .cnt b{color:var(--accent)}
+  .steps{display:flex;align-items:center}
+  .steps button{border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;width:20px;height:20px;font-size:10px;transition:all .12s ease}
+  .steps .st1{background:var(--accent);color:#fff;font-weight:700}
+  .steps .st2{border:2px solid var(--accent);color:var(--accent);font-weight:800}
+  .steps .stn{border:1px solid var(--line);color:#8b8794;font-weight:600}
+  .steps .link{width:14px;height:2px;background:#e7e4ee;flex:none;transition:background-color .18s ease}
+  .steps .link.on{background:var(--accent)}
+</style>
+</head>
+<body>
+  <div class="head">
+    <div class="chips">
+      <span class="chip"><span class="dot"></span>@davidm_ai</span>
+      <span class="chip"><span class="material-symbols-outlined" style="font-size:11px">sync_alt</span>Navigation</span>
+    </div>
+    <h1>Pagination <span class="st">Styles</span></h1>
+    <div class="sub">8 ways to move between pages</div>
+  </div>
+  <div class="stack">
+
+    <div class="row">
+      <span class="badge">1</span><span class="name">Classic</span><span class="grow"></span>
+      <span class="ctrl" id="classic"><button class="step" data-dir="-1"><span class="material-symbols-outlined">chevron_left</span></button><span class="nums"></span><button class="step" data-dir="1"><span class="material-symbols-outlined">chevron_right</span></button></span>
+    </div>
+
+    <div class="row">
+      <span class="badge">2</span><span class="name">Pills</span><span class="grow"></span>
+      <span class="ctrl" id="pills"><button class="step" data-dir="-1"><span class="material-symbols-outlined">chevron_left</span></button><span class="nums"></span><button class="step" data-dir="1"><span class="material-symbols-outlined">chevron_right</span></button></span>
+    </div>
+
+    <div class="row">
+      <span class="badge">3</span><span class="name">Dots</span><span class="grow"></span>
+      <span class="ctrl" id="dots"><button class="step" data-dir="-1"><span class="material-symbols-outlined">keyboard_double_arrow_left</span></button><span class="dots"></span><button class="step" data-dir="1"><span class="material-symbols-outlined">keyboard_double_arrow_right</span></button></span>
+    </div>
+
+    <div class="row">
+      <span class="badge">4</span><span class="name">Bordered</span><span class="grow"></span>
+      <span class="ctrl" id="bordered"><button class="step" data-dir="-1"><span class="material-symbols-outlined">chevron_left</span></button><span class="nums"></span><button class="step" data-dir="1"><span class="material-symbols-outlined">chevron_right</span></button></span>
+    </div>
+
+    <div class="row">
+      <span class="badge">5</span><span class="name">Track</span><span class="grow"></span>
+      <span class="ctrl" id="track"><button class="step" data-dir="-1"><span class="material-symbols-outlined">chevron_left</span></button><span class="track"><span class="nums"></span><span class="rail"><i></i></span></span><button class="step" data-dir="1"><span class="material-symbols-outlined">chevron_right</span></button></span>
+    </div>
+
+    <div class="row">
+      <span class="badge">6</span><span class="name">Segmented</span><span class="grow"></span>
+      <span class="ctrl" id="segmented"><button class="step" data-dir="-1"><span class="material-symbols-outlined">chevron_left</span></button><span class="seg"></span><button class="step" data-dir="1"><span class="material-symbols-outlined">chevron_right</span></button></span>
+    </div>
+
+    <div class="row">
+      <span class="badge">7</span><span class="name">Progress</span><span class="grow"></span>
+      <span class="ctrl" id="progress"><button class="step" data-dir="-1"><span class="material-symbols-outlined">chevron_left</span></button><span class="prog"><span class="bar"><i></i></span><span class="cnt"></span></span><button class="step" data-dir="1"><span class="material-symbols-outlined">chevron_right</span></button></span>
+    </div>
+
+    <div class="row">
+      <span class="badge">8</span><span class="name">Steps</span><span class="grow"></span>
+      <span class="ctrl"><span class="steps" id="steps"></span></span>
+    </div>
+
+  </div>
+
+<script>
+const $=(s,el=document)=>el.querySelector(s);
+const $$=(s,el=document)=>[...el.querySelectorAll(s)];
+const mkNum=(n,cls)=>{const b=document.createElement('button');b.className='num '+cls;b.textContent=n;return b;};
+
+// Classic
+(()=>{const box=$('#classic'),nums=$('.nums',box);let cur=4;const N=5;
+ const render=()=>{nums.innerHTML='';for(let i=1;i<=N;i++){const b=mkNum(i,'sq');if(i===cur)b.classList.add('on');b.onclick=()=>{cur=i;render();};nums.appendChild(b);}};
+ $$('.step',box).forEach(s=>s.onclick=()=>{cur=Math.min(N,Math.max(1,cur+ +s.dataset.dir));render();});
+ render();})();
+
+// Pills
+(()=>{const box=$('#pills'),nums=$('.nums',box);let cur=8;const N=9;
+ const render=()=>{nums.innerHTML='';let items=[];
+  const pages=[...new Set([1,9,cur-1,cur,cur+1].filter(p=>p>=1&&p<=9))].sort((a,b)=>a-b);
+  items=[];pages.forEach((p,i)=>{items.push(p);if(i<pages.length-1&&pages[i+1]-p>1)items.push('…');});
+  items.forEach(it=>{if(it==='…'){const e=document.createElement('span');e.className='ell';e.textContent='…';nums.appendChild(e);return;}
+   const b=mkNum(it,'pill');if(it===cur)b.classList.add('on');b.onclick=()=>{cur=it;render();};nums.appendChild(b);});};
+ $$('.step',box).forEach(s=>s.onclick=()=>{cur=Math.min(N,Math.max(1,cur+ +s.dataset.dir));render();});
+ render();})();
+
+// Dots
+(()=>{const box=$('#dots'),wrap=$('.dots',box);let cur=3;const N=4;
+ const render=()=>{wrap.innerHTML='';for(let i=0;i<N;i++){const d=document.createElement('button');d.className='d'+(i===cur?' on':'');d.onclick=()=>{cur=i;render();};wrap.appendChild(d);}};
+ $$('.step',box).forEach(s=>s.onclick=()=>{cur=Math.min(N-1,Math.max(0,cur+ +s.dataset.dir));render();});
+ render();})();
+
+// Bordered
+(()=>{const box=$('#bordered'),nums=$('.nums',box);let cur=5;const N=5;
+ const render=()=>{nums.innerHTML='';for(let i=1;i<=N;i++){const b=mkNum(i,'box'+(i===cur?' cur-border':''));b.onclick=()=>{cur=i;render();};nums.appendChild(b);}};
+ $$('.step',box).forEach(s=>s.onclick=()=>{cur=Math.min(N,Math.max(1,cur+ +s.dataset.dir));render();});
+ render();})();
+
+// Track
+(()=>{const box=$('#track'),nums=$('.nums',box),dot=$('.rail i',box);let cur=3;const N=5;
+ const render=()=>{nums.innerHTML='';for(let i=1;i<=N;i++){const b=document.createElement('button');b.textContent=i;if(i===cur)b.classList.add('on');b.onclick=()=>{cur=i;render();};nums.appendChild(b);}dot.style.left=((cur-1)/(N-1)*100)+'%';};
+ $$('.step',box).forEach(s=>s.onclick=()=>{cur=Math.min(N,Math.max(1,cur+ +s.dataset.dir));render();});
+ render();})();
+
+// Segmented
+(()=>{const box=$('#segmented'),seg=$('.seg',box);let cur=3;const N=5;
+ const render=()=>{seg.innerHTML='';for(let i=1;i<=N;i++){const b=document.createElement('button');b.className='s'+(i===cur?' on':'');b.textContent=i;b.onclick=()=>{cur=i;render();};seg.appendChild(b);}};
+ $$('.step',box).forEach(s=>s.onclick=()=>{cur=Math.min(N,Math.max(1,cur+ +s.dataset.dir));render();});
+ render();})();
+
+// Progress
+(()=>{const box=$('#progress'),bar=$('.bar i',box),cnt=$('.cnt',box);let cur=3;const N=5;
+ const render=()=>{bar.style.width=(cur/N*100)+'%';cnt.innerHTML='<b>'+cur+'</b> / '+N;};
+ $$('.step',box).forEach(s=>s.onclick=()=>{cur=Math.min(N,Math.max(1,cur+ +s.dataset.dir));render();});
+ render();})();
+
+// Steps
+(()=>{const box=$('#steps');let cur=2;const N=5;
+ const render=()=>{box.innerHTML='';for(let i=1;i<=N;i++){const b=document.createElement('button');b.textContent=i;
+  if(i<cur)b.classList.add('st1');else if(i===cur)b.classList.add('st2');else b.classList.add('stn');
+  b.onclick=()=>{cur=i;render();};box.appendChild(b);
+  if(i<N){const l=document.createElement('span');l.className='link'+(i+1<=cur?' on':'');box.appendChild(l);}}};
+ render();})();
+</script>
+</body>
+</html>
